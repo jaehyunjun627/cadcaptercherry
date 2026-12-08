@@ -28,8 +28,8 @@
     tokenCap: 5,           // 확정
     secondExtraDraw: 1,    // 후공은 시작 손패를 이만큼 더 받는다
     secondCoin: true,      // 후공은 멀리건 뒤 '동전'(0코, 이번 턴 행동권 +1, 1회용)을 받는다
-    linkShareRange: 1,     // 링크봇 공유 강화가 닿는 거리(0이면 모든 로봇). 왕은 거리와 무관하게 체력만
-    linkbotFuture: false,  // 링크봇 강화가 나중에 내는 로봇에도 적용되는지
+    linkShareRange: 0,     // 링크봇 공유 강화가 닿는 거리(0이면 모든 로봇)
+    linkbotFuture: true,   // 링크봇 강화가 나중에 내는 로봇에도 적용되는지
     masterUpCost: 1,       // 숙련된 강화! 비용(미정 → 1)
     treeCount: 8,          // 나무 수(짝수). 최전방 두 줄에 무작위 점대칭
     timer: true,
@@ -87,7 +87,7 @@
     castling: { name: '캐슬링', type: 'spell', cost: 1, target: 'ownChess', hero: true, of: 'chessking', text: '왕과 아군 체스 기물의 위치를 바꾼다' },
 
     // ── 로봇 ── 주문·강화로 버티며 덱을 돌리고, 강화가 쌓이면 강해진다
-    linkbot:  { name: '링크봇', short: '링', race: 'robot', type: 'unit', cost: 2, atk: 1, hp: 3, rng: 1, mv: 1, abil: ['linkShare'], hero: true, of: 'engineer', text: '기술로봇 전용. 이 로봇을 강화하면 인접한 아군 로봇도 공격력 +1·최대 체력 +1, 기술로봇 왕은 최대 체력 +1' },
+    linkbot:  { name: '링크봇', short: '링', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 4, rng: 1, mv: 1, abil: ['linkShare'], hero: true, of: 'engineer', text: '기술자 전용. 이 로봇이 강화될 때마다 이번 게임의 모든 로봇(나중에 낼 로봇 포함)이 같은 강화를 영구히 얻는다' },
     smashbot: { name: '와장창봇', short: '와', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 3, rng: 1, mv: 1, abil: ['multi3'], text: '공격할 때 사거리 안의 적을 셋까지 공격한다' },
     laserbot: { name: '레이저봇', short: '레', race: 'robot', type: 'unit', cost: 1, atk: 2, hp: 2, rng: 1, mv: 1, text: '능력 없음' },
     vroombot: { name: '부릉봇', short: '부', race: 'robot', type: 'unit', cost: 2, atk: 3, hp: 6, rng: 1, mv: 2, abil: ['charge'], text: '돌격: 이번 턴에 이동한 칸 수만큼 공격력 +1' },
@@ -99,7 +99,7 @@
     shieldbot: { name: '방패봇', short: '방', race: 'robot', type: 'unit', cost: 2, atk: 2, hp: 7, rng: 1, mv: 1, abil: ['shield'], text: '인접한 아군 로봇이 받는 피해를 대신 받는다' },
     cannon:   { name: '대포봇', short: '대', race: 'robot', type: 'unit', cost: 2, atk: 3, hp: 5, rng: 2, mv: 0, text: '사거리 2. 이동하지 않는다' },
     spinbot:  { name: '빙글빙글봇', short: '빙', race: 'robot', type: 'unit', cost: 2, atk: 3, hp: 8, rng: 1, mv: 1, abil: ['cleave'], text: '공격할 때 인접한 적 모두에게 피해를 준다' },
-    masterup: { name: '숙련된 강화!', type: 'spell', cost: 'cfg', target: 'none', hero: true, of: 'engineer', mastery: true, text: '카드 1장을 뽑는다. 사거리 강화를 해금하고, 이번 턴 강화 횟수 +1, 내 다음 강화 비용은 1. 이번 게임에서 강화할 때마다 무작위 수치 +1을 N회 적용한다. 다시 쓰면 새 N을 적용한다' },
+    masterup: { name: '숙련된 강화!', type: 'spell', cost: 'cfg', target: 'none', hero: true, of: 'engineer', mastery: true, text: '기술자 전용. 사거리 강화를 해금한다. 이번 턴 강화 횟수 +1, 내 다음 강화 비용은 1. 이번 게임에서 강화할 때마다 무작위 수치 +1을 N회 적용한다. 다시 쓰면 새 N을 적용한다' },
 
     // ── 언데드 ── 토큰으로 길을 막고 피를 흘린 뒤, 죽은 만큼 커진 해골로 판을 잡는다
     skeleton: { name: '덜그럭 해골', short: '해', race: 'undead', type: 'unit', cost: 1, atk: 1, hp: 2, rng: 1, mv: 1, abil: ['deathSkull'], text: '유언: 적 왕 한 칸 뒤에 꼬마 해골을 소환한다' },
@@ -151,8 +151,8 @@
       deck: ['queen', 'pawn', 'pawn', 'knight', 'knight', 'trumpeter', 'trumpeter', 'banner', 'herald', 'bishop', 'castling', 'rally', 'gust', 'bone'],
     },
     engineer: {
-      name: '기술로봇', race: 'robot', color: '#d8902b',
-      desc: '주문과 강화로 초반을 버티며 덱을 돌린다. 링크봇 옆에 로봇을 모아 강화를 나눠 받고, 숙련된 강화!가 쌓일수록 강해진다.',
+      name: '기술자', race: 'robot', kingRace: null, color: '#d8902b',
+      desc: '주문과 강화로 초반을 버티며 덱을 돌린다. 링크봇을 강화하면 모든 로봇(나중 로봇 포함)이 함께 강해지고, 숙련된 강화!가 쌓일수록 강화 한 번의 값이 커진다.',
       deck: ['linkbot', 'masterup', 'battery', 'battery', 'spanner', 'spanner', 'smashbot', 'shieldbot', 'scrapbot', 'spinbot', 'gust', 'bone', 'whirl', 'fireball'],
     },
     acrobat: {

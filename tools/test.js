@@ -431,7 +431,7 @@ for (const first of ['A', 'B']) {
   const u = give(st, 'A', 'laserbot');
   CC.apply(st, 'A', { t: 'play', uid: u, c: 3, d: 13 });
   const lz = st.pieces.find(p => p.card === 'laserbot');
-  ok(CC.eff(st, lz).maxHp === CC.CARDS.laserbot.hp + 1 && CC.eff(st, lz).atk === CC.CARDS.laserbot.atk + 1, '링크봇 사망 후 새 로봇에도 공격력 +1·최대 체력 +1');
+  ok(CC.eff(st, lz).maxHp === CC.CARDS.laserbot.hp + 2 && CC.eff(st, lz).atk === CC.CARDS.laserbot.atk + 1, '링크봇 사망 후 새 로봇에도 공격력 +1·최대 체력 +2');
 }
 // ── 일반 강화: 카드 사본별로 저장되고 다음 턴 다시 사용 가능 ──
 {
@@ -528,9 +528,9 @@ for (const linkbotFuture of [true, false]) {
   const link = put(st, 'A', 'linkbot', 4, 12);
   const king = CC.kingOf(st, 'A'), enemyKing = CC.kingOf(st, 'B');
   const upgrade = CC.apply(st, 'A', { t: 'upgrade', pid: link.id });
-  ok(upgrade.ok && king.race === 'robot' && CC.eff(st, king).atk === 3 &&
-    CC.eff(st, king).maxHp === 21 && CC.eff(st, enemyKing).maxHp === 20,
-  '기술로봇 왕은 링크봇 공유 강화의 체력 +1만 받음 (향후 로봇 공유 ' + linkbotFuture + ')');
+  ok(upgrade.ok && king.race !== 'robot' && CC.eff(st, king).atk === 3 &&
+    CC.eff(st, king).maxHp === 20 && CC.eff(st, enemyKing).maxHp === 20,
+  '기술자의 왕은 로봇이 아니라 링크봇 공유 강화를 받지 않음 (향후 로봇 공유 ' + linkbotFuture + ')');
 }
 
 // ── 봇: 기물·투자보다 강화 조합을 먼저 실행 ──
@@ -604,7 +604,7 @@ for (const linkbotFuture of [true, false]) {
   CC.HEROES.engineer.king = { atk: 2, rng: 2 };
   const ov = CC.newGame({ heroA: 'engineer', heroB: 'chessking', seed: 3 });
   const ek = CC.kingOf(ov, 'A'), ck = CC.kingOf(ov, 'B');
-  ok(ek.atk === 2 && ek.rng === 2 && ek.hp === 20 && ck.atk === 3 && ck.rng === 1, '영웅별 왕 스탯 덮어쓰기(기술로봇 2/20/2)');
+  ok(ek.atk === 2 && ek.rng === 2 && ek.hp === 20 && ck.atk === 3 && ck.rng === 1, '영웅별 왕 스탯 덮어쓰기(기술자 2/20/2)');
   if (save) CC.HEROES.engineer.king = save; else delete CC.HEROES.engineer.king;
   for (const first of ['A', 'B']) {
     const st = CC.newGame({ heroA: 'chessking', heroB: 'engineer', seed: 5, first });
@@ -620,15 +620,15 @@ for (const linkbotFuture of [true, false]) {
   const a = put(st, 'A', 'laserbot', 2, 12), b = put(st, 'A', 'shieldbot', 6, 12), k = CC.kingOf(st, 'A');
   CC.apply(st, 'A', { t: 'upgrade', pid: a.id });
   ok(CC.eff(st, a).atk === CC.CARDS.laserbot.atk + 1 && CC.eff(st, b).atk === CC.CARDS.shieldbot.atk && CC.eff(st, k).atk === 3, '일반 로봇 강화는 그 기물만 (다른 로봇·왕 영향 없음)');
-  // 링크봇 강화는 인접한 아군 로봇만 공·체 +1, 기술로봇 왕은 체력 +1. 먼 로봇·나중 로봇·상대 왕은 제외
+  // 링크봇 강화는 필드의 모든 로봇 + 나중 로봇. 기술자 왕(로봇 아님)·중립 벽·상대 왕은 제외
   const s2 = blank('engineer', 'chessking');
   const l = put(s2, 'A', 'linkbot', 4, 12), r1 = put(s2, 'A', 'laserbot', 5, 13), r2 = put(s2, 'A', 'shieldbot', 8, 12), wall = put(s2, 'A', 'walltok', 4, 10);
   CC.apply(s2, 'A', { t: 'upgrade', pid: l.id });
   const u = give(s2, 'A', 'cannon'); s2.players.A.ap = 9; CC.apply(s2, 'A', { t: 'play', uid: u, c: 3, d: 13 });
   const later = s2.pieces.find(p => p.card === 'cannon'), ek = CC.kingOf(s2, 'A');
   const at = p => CC.eff(s2, p).atk - CC.CARDS[p.card].atk;
-  ok(at(l) === 1 && at(r1) === 1 && at(r2) === 0 && at(later) === 0 && CC.eff(s2, ek).atk === 3 && CC.eff(s2, ek).maxHp === 21 &&
-    CC.eff(s2, wall).atk === 0 && CC.eff(s2, CC.kingOf(s2, 'B')).maxHp === 20, '링크봇 강화: 인접 로봇만 +1, 왕은 체력 +1 (먼 로봇·나중 로봇·벽·상대 왕 제외)');
+  ok(at(l) === 1 && at(r1) === 1 && at(r2) === 1 && at(later) === 1 && CC.eff(s2, later).maxHp === CC.CARDS.cannon.hp + 2 && CC.eff(s2, ek).atk === 3 && CC.eff(s2, ek).maxHp === 20 &&
+    CC.eff(s2, wall).atk === 0 && CC.eff(s2, CC.kingOf(s2, 'B')).atk === 3, '링크봇 강화: 모든 로봇·나중 로봇 공 +1·체 +2 (기술자 왕·벽·상대 왕 제외)');
 }
 
 // ── 버린 덱 · 다시 섞기 ──

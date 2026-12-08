@@ -103,9 +103,7 @@
     }
     if (p.race === 'robot') {
       const rb = st.players[p.side].rb;
-      // 왕은 공유 강화의 체력만 받는다(공격력·사거리는 기물만)
-      if (!p.king || st.cfg.kingShareAtk) { atk += rb.atk; for (let i = 0; i < 6; i++) dir[i] += rb.dir[i]; }
-      hp += rb.hp;
+      atk += rb.atk; hp += rb.hp; for (let i = 0; i < 6; i++) dir[i] += rb.dir[i];
     }
     if (p.abil.includes('charge')) atk += p.moved;
     if (p.abil.includes('army')) { const n = st.pieces.filter(q => q !== p && q.side === p.side && !q.king && q.race === 'chess').length; atk += n; hp += n; }
@@ -285,7 +283,7 @@
         deaths: 0, undeadDeaths: 0, placeSpent: 0,
       };
       addPiece(st, side, 'king', CENTER.c, side === 'A' ? MAXD : 0, {
-        king: true, race: hero.race === 'undead' ? null : hero.race, ...kingBase(cfg, heroId), mv: 0,
+        king: true, race: 'kingRace' in hero ? hero.kingRace : hero.race === 'undead' ? null : hero.race, ...kingBase(cfg, heroId), mv: 0,
       });
     }
     plantTrees(st, Math.max(0, Math.min(TREE_HALF.length, Math.floor((cfg.treeCount || 0) / 2))));
@@ -856,7 +854,6 @@
           pl.masterN = N;
           pl.extraUpgrades = (pl.extraUpgrades || 0) + 1;
           pl.nextUpgradeOne = true;
-          draw(st, side, 1);
           log(st, `사거리 강화 해금, 이번 턴 강화 횟수 +1, 다음 강화 비용 1. 이후 강화마다 무작위 스탯 +1을 ${N}회 적용`);
           break;
         case 'harvest': {
@@ -990,7 +987,7 @@
     applyUpgradeTo(p, stat, 1, dir);
     if (p.abil.includes('linkShare')) {
       for (const q of st.pieces) {
-        if (q !== p && q.side === p.side && q.race === 'robot' && (!st.cfg.linkShareRange || q.king || hexDist(p, q) <= st.cfg.linkShareRange)) applyUpgradeTo(q, stat, q.king && stat !== 'hp' ? 0 : 1, dir);
+        if (q !== p && q.side === p.side && q.race === 'robot' && (!st.cfg.linkShareRange || hexDist(p, q) <= st.cfg.linkShareRange)) applyUpgradeTo(q, stat, 1, dir);
       }
     }
   }
@@ -1014,23 +1011,20 @@
       applyUpgrade(st, p, 'rng', a.dir);
       txt += `사거리(${DIR_NAMES[a.dir]}) +1`;
     } else {
-      // 링크봇 공유분은 공격력 +1·최대 체력 +1만. 추가 체력은 강화한 기물에만 붙는다.
-      const hpUp = st.cfg.upgradeHp || 1, shared = p.abil.includes('linkShare');
+      const hpUp = st.cfg.upgradeHp || 1;
       applyUpgrade(st, p, 'atk');
-      applyUpgrade(st, p, 'hp');
-      for (let i = 1; i < hpUp; i++) shared ? applyUpgradeTo(p, 'hp', 1) : applyUpgrade(st, p, 'hp');
+      for (let i = 0; i < hpUp; i++) applyUpgrade(st, p, 'hp');
       txt += `공격력 +1, 최대 체력 +${hpUp}`;
     }
     const bonuses = [];
     for (let i = 0; i < pl.masterN; i++) {
       const stat = ['atk', 'hp', 'rng'][Math.floor(rnd(st) * 3)];
       const dir = stat === 'rng' ? Math.floor(rnd(st) * 6) : null;
-      // 숙련 보너스는 공유되지 않고 강화한 기물에만 붙는다
-      if (p.abil.includes('linkShare')) applyUpgradeTo(p, stat, 1, dir); else applyUpgrade(st, p, stat, dir);
+      applyUpgrade(st, p, stat, dir);
       bonuses.push(STAT_KO[stat] + (dir === null ? '' : '(' + DIR_NAMES[dir] + ')') + ' +1');
     }
     if (bonuses.length) txt += ', 숙련 보너스 ' + bonuses.join(' · ');
-    if (p.abil.includes('linkShare')) txt += st.cfg.linkShareRange ? ' → 인접 로봇 공격력 +1·최대 체력 +1, 왕 최대 체력 +1' : ' → 공격력 +1·최대 체력 +1을 모든 로봇에 공유';
+    if (p.abil.includes('linkShare')) txt += st.cfg.linkShareRange ? ` → ${st.cfg.linkShareRange}칸 안의 로봇에 공유` : ' → 모든 로봇에 공유';
     log(st, txt);
     ev.push({ k: 'upgrade', pid: p.id, at: { c: p.c, d: p.d } });
     resolveDeaths(st, ev);
