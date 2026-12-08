@@ -372,3 +372,16 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 @keyframes pbn{0%{opacity:0;transform:translate(-50%,-50%) scale(.85)}15%{opacity:1;transform:translate(-50%,-50%) scale(1.03)}25%{transform:translate(-50%,-50%) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-56%)}}
 @media (prefers-reduced-motion:reduce){.pbanner{animation:none}}
 @media (max-width:640px){.pbanner b{font-size:28px}.pbanner{padding:12px 28px}}
+
+/* 카드 사용·취소 버튼: 손패 바로 위 가운데 */
+.handctx{position:absolute;left:50%;bottom:calc(var(--bot,112px) + 150px);transform:translateX(-50%);z-index:40;display:flex;gap:8px;padding:6px 8px;border-radius:12px;background:#1a1226e6;box-shadow:0 6px 18px #0008}
+.handctx .btn{min-width:96px;font-size:15px}
+
+/* 버프 표시: 기본보다 오른 수치는 초록으로 빛나게(하스스톤처럼) */
+.card .catk.up i,.card .chp.up i{color:#7dff9f;text-shadow:0 0 6px #2dff6a,0 0 2px #000,0 1px 0 #000}
+.card .catk.up::after,.card .chp.up::after{content:'▲';position:absolute;top:-10px;right:-4px;font-size:10px;color:#7dff9f;text-shadow:0 0 3px #000}
+.card .catk,.card .chp{position:relative}
+
+/* 시너지 표시 */
+.hand .syn{box-shadow:0 0 0 3px #ffd34d,0 0 18px #ffcf3a;border-radius:12px}
+#board .pc.syn{filter:drop-shadow(0 0 .14px #ffd34d) drop-shadow(0 0 .14px #ffd34d)}

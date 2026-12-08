@@ -240,6 +240,9 @@
     const atkCol = atkBase == null || atk === atkBase ? '#2a1d10' : atk > atkBase ? '#0b6b2a' : '#b3261e';
     const hpCol = hp < maxHp ? '#ffe066' : hpBase != null && maxHp > hpBase ? '#c9ffb5' : '#ffffff';
     let s = `<polygon points="${f(ax)},${f(ay - R * 1.08)} ${f(ax + R)},${f(ay)} ${f(ax)},${f(ay + R * 1.08)} ${f(ax - R)},${f(ay)}" fill="#f6b83c" stroke="#2a1d10" stroke-width="0.035"/>`;
+    const atkUp = atkBase != null && atk > atkBase, hpUp = hpBase != null && maxHp > hpBase;
+    if (atkUp) s += `<polygon points="${f(ax)},${f(ay - R * 1.45)} ${f(ax + R * 1.35)},${f(ay)} ${f(ax)},${f(ay + R * 1.45)} ${f(ax - R * 1.35)},${f(ay)}" fill="none" stroke="#3dff7a" stroke-width="0.07" opacity=".9"/>`;
+    if (hpUp) s += `<circle cx="${f(hx)}" cy="${f(hy)}" r="${f(R * 1.35)}" fill="none" stroke="#3dff7a" stroke-width="0.07" opacity=".9"/>`;
     s += `<text class="lbl" x="${f(ax)}" y="${f(ay + 0.01)}" font-size="${fs(atk)}" fill="${atkCol}">${atk}</text>`;
     const h = R * 1.05; // 하트
     s += `<path d="M${f(hx)},${f(hy + h * 0.95)} C${f(hx - h * 1.5)},${f(hy + h * 0.05)} ${f(hx - h * 0.9)},${f(hy - h * 1.05)} ${f(hx)},${f(hy - h * 0.4)} C${f(hx + h * 0.9)},${f(hy - h * 1.05)} ${f(hx + h * 1.5)},${f(hy + h * 0.05)} ${f(hx)},${f(hy + h * 0.95)}Z" fill="#e0384f" stroke="#2a1d10" stroke-width="0.035"/>`;
@@ -362,7 +365,8 @@
   }
 
   // 슝슝 전령이 즉시 행동시킬 수 있는 아군
-  const heraldCands = (st, side) => st.pieces.filter(p => p.side === side && !p.king && !p.abil.includes('noAct')).map(p => p.id);
+  const pickOf = (st, side) => { const pd = S.pending, h = pd && st.players[side].hand.find(x => x.uid === pd.uid); return h ? CC.pickCands(st, side, h.id, pd.at) : { pids: [], cells: [] }; };
+  const heraldCands = (st, side) => pickOf(st, side).pids;
   // 칸 지정 주문의 반경
   function spellRadius(st, side, pd) { return pd.cardId === 'whirl' ? 1 : pd.cardId === 'fireball' ? (st.players[side].mastery[pd.uid] || 0) : 0; }
   // ── 하이라이트 계산 ──
@@ -376,7 +380,7 @@
       else if (pd.k === 'play') {
         const info = pd.info;
         if (info.kind === 'cell') {
-          if (info.ally && pd.at) { hl.dest = pd.at; heraldCands(st, side).forEach(id => hl.cand.add(id)); }
+          if (info.ally && pd.at) { hl.dest = pd.at; const pc = pickOf(st, side); pc.pids.forEach(id => hl.cand.add(id)); add(pc.cells); }
           else add(info.cells);
         } else if (info.kind === 'emptyCell') add(info.cells);
         else if (info.kind === 'cells2') {
@@ -426,6 +430,7 @@
     renderOverlay();
     if (S.screen === 'game') playFx(S.st); else if (FX.layer) FX.layer.innerHTML = '';
     if (S.screen === 'game') phaseBanner(S.st);
+    if (S.screen === 'game' && S.pending && S.pending.uid) showSyn(S.pending.uid);
   }
 
   // ── 페이즈·턴 안내: 배치 페이즈, 멀리건, 'N라운드 · 내 턴'을 화면 가운데에 잠깐 띄운다(전투 재생이 끝난 뒤) ──
@@ -891,7 +896,7 @@
     if (st.phase === 'mulligan') return '바꿀 카드를 눌러 고른 뒤 확정하세요. 한 번만 바꿀 수 있습니다.';
     if (pd && pd.k === 'play') {
       const k = pd.info.kind, nm = CARDS[pd.cardId].name;
-      if (k === 'cell' && pd.info.ally) return pd.at ? `${nm}: 즉시 행동할 아군 기물(초록 테두리)을 고르거나 건너뛰세요.` : `${nm}: 초록 칸에 놓은 뒤, 즉시 행동할 아군을 고릅니다.`;
+      if (k === 'cell' && pd.info.ally) return pd.at ? `${nm}: 선언 대상(초록 테두리·초록 칸)을 고르거나 건너뛰세요.` : `${nm}: 초록 칸에 놓은 뒤, 즉시 행동할 아군을 고릅니다.`;
       if (k === 'cell') return `${nm}: 초록 칸(내 진영 뒤 3줄)에 놓으세요.`;
       if (k === 'emptyCell') return `${nm}: 함정을 숨길 빈 칸(초록)을 고르세요. 상대에게는 보이지 않습니다.`;
       if (k === 'cells2') return (pd.cells || []).length ? `${nm}: 이어진 두 번째 칸(초록)을 고르세요. 첫 칸을 다시 누르면 취소.` : `${nm}: 벽을 세울 첫 칸을 고르세요.`;
@@ -969,13 +974,14 @@
       <div class="boardwrap${S.replay ? ' replaying' : ''}" id="bwrap">${S.replay ? boardSvg(S.replay.v, view, {}) : boardSvg(st, view, { hl, compass, preview, showLast: S.showLast })}</div>
       <div class="hud htop">
         <div class="hudl">${hudHtml(foe, false)}</div>
-        <div class="hudc">${roundBarHtml(st)}<div class="status"><span class="msg${S.msgErr ? ' err' : ''}">${esc(msg)}</span>${ctx}${netWarn}<div class="timer hide" id="timer"><span>-</span><div class="t"><i></i></div></div></div></div>
+        <div class="hudc">${roundBarHtml(st)}<div class="status"><span class="msg${S.msgErr ? ' err' : ''}">${esc(msg)}</span>${netWarn}<div class="timer hide" id="timer"><span>-</span><div class="t"><i></i></div></div></div></div>
         <div class="hudr"><button class="btn sm${S.showLog ? ' pri' : ''}" data-act="log">기록</button><button class="btn sm${S.menu ? ' pri' : ''}" data-act="menu" aria-expanded="${S.menu ? 'true' : 'false'}">메뉴</button>${menu}</div>
       </div>
       <div class="hud hme">${hudHtml(me, true)}</div>
       ${infoHtml()}${ctxHtml()}
       <div class="sidebox">${side}</div>
       <div class="pilebox">${piles}</div>
+      ${ctx ? `<div class="handctx">${ctx}</div>` : ''}
       <div class="hand ${zoneCls}" aria-label="${st.phase === 'place' ? '초기 배치할 기물' : '내 손패'}">${zone}</div>
       ${logBox}
     </div>`;
@@ -1253,13 +1259,16 @@
       const info = pd.info;
       if (info.kind === 'cell' && info.ally) {
         if (pd.at) {
-          if (p && heraldCands(st, side).includes(p.id)) dispatch({ t: 'play', uid: pd.uid, c: pd.at.c, d: pd.at.d, pid: p.id });
+          const pc = pickOf(st, side);
+          if (p && pc.pids.includes(p.id)) dispatch({ t: 'play', uid: pd.uid, c: pd.at.c, d: pd.at.d, pid: p.id });
+          else if (!p && pc.cells.some(x => x.c === c && x.d === d)) dispatch({ t: 'play', uid: pd.uid, c: pd.at.c, d: pd.at.d, tc: { c, d } });
           else if (!p && info.cells.some(x => x.c === c && x.d === d)) { pd.at = { c, d }; render(); }
           return;
         }
         if (!info.cells.some(x => x.c === c && x.d === d)) { S.msg = '초록 칸(내 진영 뒤 3줄)에 놓으세요'; S.msgErr = true; render(); return; }
-        if (!heraldCands(st, side).length) { dispatch({ t: 'play', uid: pd.uid, c, d }); return; }
-        pd.at = { c, d }; S.msg = ''; S.msgErr = false; render(); return;
+        pd.at = { c, d };
+        const pc0 = pickOf(st, side);
+        if (!pc0.pids.length && !pc0.cells.length) { delete pd.at; dispatch({ t: 'play', uid: pd.uid, c, d }); return; } S.msg = ''; S.msgErr = false; render(); return;
       }
       if (info.kind === 'cell') { dispatch({ t: 'play', uid: pd.uid, c, d }); return; }
       if (info.kind === 'emptyCell') { if (info.cells.some(x => x.c === c && x.d === d)) dispatch({ t: 'play', uid: pd.uid, c, d }); return; }
@@ -1328,6 +1337,8 @@
       render(); return;
     }
     if (st.phase !== 'play') return;
+    // 대상 없는 주문은 한 번 더 누르면 바로 사용
+    if (S.pending && S.pending.k === 'play' && S.pending.uid === uid && S.pending.info.kind === 'none') { dispatch({ t: 'play', uid }); return; }
     const pd = S.pending;
     if (pd && pd.k === 'play' && pd.info.kind === 'pieceEx' && pd.pid != null && uid !== pd.uid) { dispatch({ t: 'play', uid: pd.uid, pid: pd.pid, ex: uid }); return; }
     if (pd && pd.k === 'play' && pd.uid === uid) { clearPending(); S.msg = ''; render(); return; }
@@ -1523,6 +1534,39 @@
     };
     tryJoin(0);
   }
+  // ── 시너지 표시: 손패 카드에 마우스를 올리거나 고르면, 함께 쓰기 좋은 손패 카드와 보드 기물이 금색으로 빛난다 ──
+  const UP_ABIL = ['upTwice', 'upHeavy', 'upAp', 'upDraw', 'linkShare'];
+  const DEATH_PAY = ['giant', 'tomb', 'digger', 'bonemage', 'wheel', 'harvest'], DEATH_FEED = ['skeleton', 'summoner', 'minisk', 'bomb', 'rat', 'ghoul'];
+  const DMG_SPELL = ['fireball', 'bone', 'whirl', 'quake', 'sweep', 'spike'];
+  function synTags(id) {
+    const cd = CARDS[id] || {}, t = new Set(), ab = cd.abil || [];
+    if (cd.race === 'chess' || id === 'castling' || id === 'rally') t.add('chess');
+    if (cd.race === 'robot') t.add('robot');
+    if (cd.up || id === 'masterup' || id === 'spanner' || id === 'emergency') t.add('upSrc');
+    if (ab.some(x => UP_ABIL.includes(x)) || id === 'queen') t.add('upSink');
+    if (DEATH_PAY.includes(id)) t.add('deathPay');
+    if (DEATH_FEED.includes(id) || cd.token) t.add('deathFeed');
+    if (DMG_SPELL.includes(id)) t.add('dmgSpell');
+    if (id === 'recover') t.add('dmgPay');
+    if (cd.type === 'unit' && cd.race !== 'robot' && cd.race !== 'chess') t.add('unit');
+    if (id === 'warband' || id === 'mass') t.add('wide');
+    return t;
+  }
+  function synergic(a, b) {
+    if (a === b) return false;
+    const A = synTags(a), B = synTags(b), both = (x, y) => (A.has(x) && B.has(y)) || (A.has(y) && B.has(x));
+    return (A.has('chess') && B.has('chess')) || (A.has('robot') && B.has('robot') && (a === 'linkbot' || b === 'linkbot' || a === 'spanner' || b === 'spanner')) ||
+      both('upSrc', 'upSink') || both('deathPay', 'deathFeed') || both('dmgSpell', 'dmgPay') || (A.has('wide') && CARDS[b] && CARDS[b].type === 'unit') || (B.has('wide') && CARDS[a] && CARDS[a].type === 'unit') ||
+      (A.has('upSrc') && CARDS[b] && CARDS[b].type === 'unit' && a === 'mass');
+  }
+  function showSyn(uid) {
+    document.querySelectorAll('.syn').forEach(e => e.classList.remove('syn'));
+    const st = S.st; if (!st || !uid) return;
+    const me = S.mode === 'hot' ? st.active : actingSide(), pl = st.players[me], c = pl.hand.find(x => x.uid === uid); if (!c) return;
+    for (const h of pl.hand) if (synergic(c.id, h.id)) { const e = document.querySelector(`.hand [data-uid="${h.uid}"]`); if (e) e.classList.add('syn'); }
+    for (const p of st.pieces) if (p.side === me && !p.king && synergic(c.id, p.card)) { const e = document.querySelector(`#board .pc[data-pid="${p.id}"]`); if (e) e.classList.add('syn'); }
+  }
+  document.addEventListener('mouseover', ev => { const c = ev.target.closest && ev.target.closest('.hand [data-uid]'); showSyn(c ? c.dataset.uid : (S.pending && S.pending.uid)); });
   window.__cardchess = S; // 디버그·자동 테스트용
   render();
 })();

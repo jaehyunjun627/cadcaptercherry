@@ -620,12 +620,23 @@
   // 빈 칸(나무·축소·기물·내 함정 없는 칸)
   const emptyCells = (st, side) => ALL_CELLS.filter(x => valid(st, x.c, x.d) && !pieceAt(st, x.c, x.d) && !(st.traps || []).some(t => t.side === side && t.c === x.c && t.d === x.d));
   const isEmptyFor = (st, side, x) => x && emptyCells(st, side).some(y => y.c === x.c && y.d === x.d);
+  // '선언' 대상 고르기: 배치 칸(at) 기준 후보. 기물(pids) 또는 칸(cells)
+  function pickCands(st, side, id, at) {
+    const pk = CARDS[id].pick, near = (q, r) => at && hexDist(q, at) <= r && !(q.c === at.c && q.d === at.d);
+    const out = { pids: [], cells: [] };
+    if (pk === 'ally') out.pids = st.pieces.filter(p => p.side === side && !p.king && !p.abil.includes('noAct')).map(p => p.id);
+    if (pk === 'adjRobot') out.pids = st.pieces.filter(p => p.side === side && !p.king && p.race === 'robot' && near(p, 1)).map(p => p.id);
+    if (pk === 'enemy2') out.pids = st.pieces.filter(p => p.side !== side && !p.king && near(p, 2)).map(p => p.id);
+    if (pk === 'enemy3') out.pids = st.pieces.filter(p => p.side !== side && !p.king && near(p, 3)).map(p => p.id);
+    if (pk === 'adjCell') out.cells = DIRV.map(v => ({ c: at.c + v[0], d: at.d + v[1] })).filter(x => valid(st, x.c, x.d) && !pieceAt(st, x.c, x.d));
+    return out;
+  }
   function targetsFor(st, side, uid) {
     const pl = st.players[side], card = pl.hand.find(x => x.uid === uid);
     if (!card) return null;
     const cd = CARDS[card.id];
     const own = st.pieces.filter(p => p.side === side), en = st.pieces.filter(p => p.side !== side);
-    if (cd.type === 'unit') return { kind: 'cell', cells: unitCells(st, side), ally: cd.deploy === 'herald' };
+    if (cd.type === 'unit') return { kind: 'cell', cells: unitCells(st, side), ally: !!cd.pick, pick: cd.pick || null };
     switch (cd.target) {
       case 'ownChess': return { kind: 'piece', pids: own.filter(p => !p.king && p.race === 'chess').map(p => p.id) };
       case 'ownNonKing': return { kind: 'piece', pids: own.filter(p => !p.king).map(p => p.id) };
@@ -781,18 +792,18 @@
       log(st, `선언: 꼬마 해골 ${N - left}마리 소환 (N=${N})`);
     }
     const dep = CARDS[id].deploy;
-    if (dep === 'pawnTok') { const cell = firstEmptyAdj(st, p); if (cell) { summon(st, side, 'pawntok', cell.c, cell.d, ev); log(st, '선언: 통통 폰 소환'); } }
+    if (dep === 'pawnTok') { const cell = (a && a.tc && valid(st, a.tc.c, a.tc.d) && !pieceAt(st, a.tc.c, a.tc.d) && hexDist(a.tc, p) === 1 && a.tc) || firstEmptyAdj(st, p); if (cell) { summon(st, side, 'pawntok', cell.c, cell.d, ev); log(st, '선언: 통통 폰 소환'); } }
     if (dep === 'spanner') {
       const rs = st.pieces.filter(q => q.side === side && q !== p && q.race === 'robot' && !q.king && hexDist(q, p) === 1);
       if (rs.length) {
-        const r = rs.find(q => q.abil.includes('linkShare')) || rs[Math.floor(rnd(st) * rs.length)];
+        const r = (a && a.pid != null && rs.find(q => q.id === a.pid)) || rs.find(q => q.abil.includes('linkShare')) || rs[Math.floor(rnd(st) * rs.length)];
         st.players[side].ap += 1;
         log(st, '선언: 인접 로봇 강화, 행동권 +1');
         upgradeUnit(st, r, { atk: 1, hp: 1 }, ev);
       }
     }
     if (dep === 'magnet') {
-      const t = sortTargets(st, p, st.pieces.filter(q => q.side !== side && !q.king && hexDist(q, p) <= 3), p)[0];
+      const t = (a && a.pid != null && pieceById(st, a.pid)) || sortTargets(st, p, st.pieces.filter(q => q.side !== side && !q.king && hexDist(q, p) <= 3), p)[0];
       if (t) {
         let best = null, bd = hexDist(t, p);
         for (const i of MOVE_TIE) {
@@ -812,7 +823,7 @@
     if (dep === 'pawnAp' && linkCount(st, p) > 0) { st.players[side].ap += 1; log(st, '선언: 아군 체스와 이어져 행동권 +1'); }
     if (dep === 'draw1') { draw(st, side, 1); log(st, '선언: 카드 1장을 뽑음'); }
     if (dep === 'block') {
-      const t = st.pieces.filter(q => q.side !== side && !q.king && hexDist(q, p) <= 2).sort((x, y) => eff(st, y).atk - eff(st, x).atk)[0];
+      const t = (a && a.pid != null && pieceById(st, a.pid)) || st.pieces.filter(q => q.side !== side && !q.king && hexDist(q, p) <= 2).sort((x, y) => eff(st, y).atk - eff(st, x).atk)[0];
       if (t) { t.blocked = true; log(st, `선언: ${nameOf(st, t)}의 다음 자동 이동을 막음`); }
     }
     if (dep === 'apUp') { st.players[side].ap += 1; log(st, '선언: 행동권 +1'); }
@@ -837,7 +848,7 @@
     let tgt = null, list = null, exIdx = -1;
     if (cd.type === 'unit') {
       if (!valid(st, a.c, a.d) || pieceAt(st, a.c, a.d) || depth(side, a.d) > 2) return '내 진영(뒤 3줄)의 빈 칸에만 배치할 수 있습니다';
-      if (cd.deploy === 'herald' && a.pid != null) { const al = pieceById(st, a.pid); if (!al || al.side !== side) return '즉시 행동할 아군 기물을 고르세요'; }
+      if (cd.pick && (a.pid != null || a.tc)) { const pc = pickCands(st, side, card.id, a); if (a.tc ? !pc.cells.some(x => x.c === a.tc.c && x.d === a.tc.d) : !pc.pids.includes(a.pid)) return '고를 수 없는 대상입니다'; }
     } else {
       switch (cd.target) {
         case 'ownChess': tgt = pieceById(st, a.pid); if (!tgt || tgt.side !== side || tgt.king || tgt.race !== 'chess') return '아군 체스 기물을 고르세요'; if (!kingOf(st, side)) return '왕이 없습니다'; break;
@@ -1135,7 +1146,7 @@
     DECK_RULES: DATA.DECK_RULES, poolFor: DATA.poolFor, deckLimit: DATA.deckLimit, validateDeck: DATA.validateDeck,
     other, key, inGrid, valid, dirVec, hexDist, depth, ring, sectors,
     newGame, apply, check, preview, eff, inRange, enemiesInRange, reachable, attackablesFrom,
-    _endRound: endRound, upgradeUnit, targetsFor, kingBase, unitCells, placementRows, cardCost, upgradeCost, upgradesLeft, inSudden, suddenDamage, pieceAt, pieceById, kingOf, nameOf, heroName, sideName, clone, linkCount, manualMoveRange,
+    _endRound: endRound, upgradeUnit, pickCands, targetsFor, kingBase, unitCells, placementRows, cardCost, upgradeCost, upgradesLeft, inSudden, suddenDamage, pieceAt, pieceById, kingOf, nameOf, heroName, sideName, clone, linkCount, manualMoveRange,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = ENGINE;
   else root.CC = ENGINE;

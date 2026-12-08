@@ -34,7 +34,7 @@ const hpOf = (st, p) => CC.eff(st, p).hp;
     ok(CC.poolFor(hero).includes('spearman') && CC.poolFor(hero).includes('wallup'), hero + ' 중립 카드 사용 가능');
   }
   ok(CC.validateDeck('chessking', replace('save', 'rally'))?.includes('1장까지'), '같은 주문 2장은 거부');
-  ok(CC.validateDeck('chessking', replace('pawn', 'bishop'))?.includes('2장까지'), '같은 기물 3장은 거부');
+  ok(CC.validateDeck('chessking', replace('trumpeter', 'pawn'))?.includes('2장까지'), '같은 기물 3장은 거부');
   ok(CC.validateDeck('chessking', replace('pawn', 'queen'))?.includes('1장까지'), '같은 영웅 전용 기물 2장은 거부');
   ok(CC.validateDeck('chessking', replace('pawn', 'king'))?.includes('쓸 수 없습니다'), '왕은 고정 슬롯이며 뽑기 카드로 넣을 수 없음');
   ok(CC.validateDeck('chessking', replace('pawn', 'linkbot'))?.includes('쓸 수 없습니다'), '다른 영웅 전용 카드는 거부');
