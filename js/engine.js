@@ -101,7 +101,7 @@
         atk += m * link * (b.atk || 0); hp += m * link * (b.hp || 0); rng += m * link * (b.rng || 0); mv += m * link * (b.mv || 0);
       }
     }
-    if (p.race === 'robot' && !p.king) {
+    if (p.race === 'robot') {
       const rb = st.players[p.side].rb;
       atk += rb.atk; hp += rb.hp; for (let i = 0; i < 6; i++) dir[i] += rb.dir[i];
     }
@@ -114,7 +114,11 @@
   // 서든데스: 이 라운드부터 공격력 배수 + 턴을 마칠 때마다 그 쪽 왕 피해
   const inSudden = st => st.phase === 'play' && st.round >= st.cfg.suddenStart;
   const suddenDamage = st => st.cfg.suddenDmg + Math.max(0, st.round - st.cfg.suddenStart) * st.cfg.suddenInc;
-  const upgradeCost = (st, side) => Math.max(0, st.cfg.upgradeCost - (st.players[side].upgDisc || 0));
+  const upgradeCost = (st, side) => st.players[side].nextUpgradeOne ? 1 : st.cfg.upgradeCost;
+  const upgradesLeft = (st, side) => {
+    const pl = st.players[side];
+    return 1 + (pl.extraUpgrades || 0) - (pl.usedUpgrades || 0);
+  };
   function inRange(st, p, q, pos, e) {
     pos = pos || p; e = e || eff(st, p);
     const dist = hexDist(pos, q);
@@ -266,11 +270,11 @@
       const deck = shuffle(st, list.map((id, i) => ({ uid: side + i, id })));
       st.players[side] = {
         hero: heroId, deck, hand: [], exhausted: [], ap: 0, baseAp: 0, apBonus: 0, invested: 0, turn: 0,
-        mastery: {}, masterN: 0, rb: { atk: 0, hp: 0, dir: [0, 0, 0, 0, 0, 0] },
+        mastery: {}, masterN: 0, cardUpgrades: {}, rb: { atk: 0, hp: 0, dir: [0, 0, 0, 0, 0, 0] },
         deaths: 0, undeadDeaths: 0, placeSpent: 0,
       };
       addPiece(st, side, 'king', CENTER.c, side === 'A' ? MAXD : 0, {
-        king: true, race: hero.race === 'chess' ? 'chess' : null, atk: cfg.kingAtk, hp: cfg.kingHp, rng: cfg.kingRng, mv: 0,
+        king: true, race: hero.race === 'undead' ? null : hero.race, atk: cfg.kingAtk, hp: cfg.kingHp, rng: cfg.kingRng, mv: 0,
       });
     }
     plantTrees(st, Math.max(0, Math.min(TREE_HALF.length, Math.floor((cfg.treeCount || 0) / 2))));
@@ -315,7 +319,7 @@
     const a = st.cfg.apByTurn, base = a[Math.min(pl.turn, a.length) - 1];
     pl.baseAp = base;
     pl.ap = Math.min(st.cfg.apCap, base + pl.apBonus);
-    pl.apBonus = 0; pl.invested = 0; pl.upgDisc = 0;
+    pl.apBonus = 0; pl.invested = 0; pl.usedUpgrades = 0; pl.extraUpgrades = 0;
     for (const p of st.pieces) if (p.side === side) { p.moved = 0; p.manual = false; }
     st.deadThisTurn = [];
     draw(st, side, base);
@@ -486,7 +490,7 @@
   function autoAct(st, p, ev) {
     if (p.abil.includes('noAct')) return;
     let tg = sortTargets(st, p, enemiesInRange(st, p, p), p);
-    if (!tg.length) { autoMove(st, p, ev); if (!st.pieces.includes(p)) return; tg = sortTargets(st, p, enemiesInRange(st, p, p), p); }
+    if (!tg.length && !p.king) { autoMove(st, p, ev); if (!st.pieces.includes(p)) return; tg = sortTargets(st, p, enemiesInRange(st, p, p), p); }
     if (tg.length && eff(st, p).atk > 0) attack(st, p, tg[0], ev);
   }
   function autoPhase(st, side, ev) {
@@ -562,8 +566,10 @@
 
   // ── 카드 대상 ──
   const cardCost = (st, cd) => (cd.cost === 'cfg' ? st.cfg.masterUpCost : cd.cost);
-  function unitCells(st, side, backOnly) {
-    return ALL_CELLS.filter(x => valid(st, x.c, x.d) && !pieceAt(st, x.c, x.d) && (backOnly ? depth(side, x.d) === 0 : depth(side, x.d) <= 2));
+  const placementRows = (st, side) => side === st.first ? 1 : 2;
+  function unitCells(st, side, initialPlacement = false) {
+    const rows = initialPlacement ? placementRows(st, side) : 3;
+    return ALL_CELLS.filter(x => valid(st, x.c, x.d) && !pieceAt(st, x.c, x.d) && depth(side, x.d) < rows);
   }
 
   // 손패 카드 한 장의 대상 정보(UI 하이라이트용)
@@ -623,11 +629,11 @@
         const card = pl.deck[idx], cd = CARDS[card.id];
         if (cd.type !== 'unit') return '초기 배치에는 기물만 낼 수 있습니다';
         if (pl.placeSpent + cd.cost > cfg.placeBudget) return `초기 배치 비용 합계는 ${cfg.placeBudget}까지입니다`;
-        if (!valid(st, a.c, a.d) || pieceAt(st, a.c, a.d) || depth(side, a.d) !== 0) return '맨 뒷열의 빈 칸에만 배치할 수 있습니다';
+        const rows = placementRows(st, side);
+        if (!valid(st, a.c, a.d) || pieceAt(st, a.c, a.d) || depth(side, a.d) >= rows) return `뒤 ${rows}줄의 빈 칸에만 배치할 수 있습니다`;
         pl.deck.splice(idx, 1); pl.deck.push(card);
         pl.placeSpent += cd.cost;
-        const N = (pl.mastery[card.uid] || 0) + 1; if (cd.mastery) pl.mastery[card.uid] = N;
-        createUnit(st, side, card.id, a.c, a.d, ev, N, card.uid, null);
+        createUnit(st, side, card.id, a.c, a.d, ev, 0, card.uid, null);
         resolveDeaths(st, ev);
         return null;
       }
@@ -680,9 +686,16 @@
   function createUnit(st, side, id, c, d, ev, N, uid, a) {
     const p = addPiece(st, side, id, c, d);
     p.cardUid = uid || null;
+    const upgrades = st.players[side].cardUpgrades?.[uid];
+    if (upgrades) {
+      p.atk += upgrades.atk;
+      p.hp += upgrades.hp;
+      p.dir = upgrades.dir.slice();
+    }
     ev.push({ k: 'deploy', pid: p.id, side, at: { c, d } });
     log(st, `${sideName(st, side)} ${CARDS[id].name} 배치`);
     trapCheck(st, p, ev);
+    if (st.phase === 'place') return;
     if (CARDS[id].deploy === 'summonN') {
       let left = N;
       for (const i of MOVE_TIE) {
@@ -780,7 +793,12 @@
           trapCheck(st, k, ev); trapCheck(st, tgt, ev);
           break;
         }
-        case 'masterup': pl.masterN = N; pl.upgDisc = 1; log(st, `이번 턴 강화 비용 -1, 이후 강화마다 무작위 스탯 +${N}`); break;
+        case 'masterup':
+          pl.masterN = N;
+          pl.extraUpgrades = (pl.extraUpgrades || 0) + 1;
+          pl.nextUpgradeOne = true;
+          log(st, `사거리 강화 해금, 이번 턴 강화 횟수 +1, 다음 강화 비용 1. 이후 강화마다 무작위 스탯 +1을 ${N}회 적용`);
+          break;
         case 'harvest': {
           kill(st, tgt, ev, 'harvest');
           const k = kingOf(st, side);
@@ -893,33 +911,57 @@
   }
 
   function applyUpgradeTo(obj, stat, amt, dir) { if (stat === 'rng') obj.dir[dir] += amt; else obj[stat] += amt; }
-  function applyUpgrade(st, side, p, stat, amt, dir) {
-    const pl = st.players[side];
-    if (p.race === 'robot' && p.abil.includes('linkShare')) {
-      if (st.cfg.linkbotFuture) applyUpgradeTo(pl.rb, stat, amt, dir);
-      else for (const q of st.pieces) if (q.side === side && q.race === 'robot' && !q.king) applyUpgradeTo(q, stat, amt, dir);
-      return true;
+  function applyUpgrade(st, p, stat, dir) {
+    const pl = st.players[p.side];
+    if (p.abil.includes('linkShare') && st.cfg.linkbotFuture) {
+      applyUpgradeTo(pl.rb, stat, 1, dir);
+      return;
     }
-    applyUpgradeTo(p, stat, amt, dir);
-    return false;
+    if (p.cardUid) {
+      const upgrades = pl.cardUpgrades ||= {};
+      const saved = upgrades[p.cardUid] ||= { atk: 0, hp: 0, dir: [0, 0, 0, 0, 0, 0] };
+      applyUpgradeTo(saved, stat, 1, dir);
+    }
+    applyUpgradeTo(p, stat, 1, dir);
+    if (p.abil.includes('linkShare')) {
+      for (const q of st.pieces) {
+        if (q !== p && q.side === p.side && q.race === 'robot') applyUpgradeTo(q, stat, 1, dir);
+      }
+    }
   }
-  const STAT_KO = { atk: '공격력', hp: '체력', rng: '사거리' };
+  const STAT_KO = { atk: '공격력', hp: '최대 체력', rng: '사거리' };
   function doUpgrade(st, side, pl, a, ev) {
     const p = pieceById(st, a.pid);
     if (!p || p.side !== side) return '내 기물을 고르세요';
-    if (!['atk', 'hp', 'rng'].includes(a.stat)) return '스탯을 고르세요';
-    if (a.stat === 'rng' && !(a.dir >= 0 && a.dir < 6)) return '사거리를 늘릴 방향을 고르세요';
+    if (upgradesLeft(st, side) <= 0) return '이번 턴에 강화 횟수를 모두 썼습니다';
+    const range = a.stat === 'rng';
+    if (a.stat != null && a.stat !== 'both' && !range) return '공격력·최대 체력 또는 사거리 강화를 고르세요';
+    if (range && pl.masterN <= 0) return '숙련된 강화!를 사용하면 사거리를 강화할 수 있습니다';
+    if (range && (!Number.isInteger(a.dir) || a.dir < 0 || a.dir >= 6)) return '사거리를 늘릴 방향을 고르세요';
     const uc = upgradeCost(st, side);
     if (pl.ap < uc) return '행동권이 부족합니다';
-    pl.ap -= uc; st.stats.upgrades[side]++;
-    const shared = applyUpgrade(st, side, p, a.stat, 1, a.dir);
-    let txt = `${nameOf(st, p)} 강화: ${STAT_KO[a.stat]}${a.stat === 'rng' ? '(' + DIR_NAMES[a.dir] + ')' : ''} +1`;
-    if (pl.masterN > 0) {
-      const s2 = ['atk', 'hp', 'rng'][Math.floor(rnd(st) * 3)], d2 = Math.floor(rnd(st) * 6);
-      applyUpgrade(st, side, p, s2, pl.masterN, d2);
-      txt += `, 숙련 보너스 ${STAT_KO[s2]}${s2 === 'rng' ? '(' + DIR_NAMES[d2] + ')' : ''} +${pl.masterN}`;
+    pl.ap -= uc;
+    pl.usedUpgrades = (pl.usedUpgrades || 0) + 1;
+    pl.nextUpgradeOne = false;
+    st.stats.upgrades[side]++;
+    let txt = `${nameOf(st, p)} 강화: `;
+    if (range) {
+      applyUpgrade(st, p, 'rng', a.dir);
+      txt += `사거리(${DIR_NAMES[a.dir]}) +1`;
+    } else {
+      applyUpgrade(st, p, 'atk');
+      applyUpgrade(st, p, 'hp');
+      txt += '공격력·최대 체력 +1';
     }
-    if (shared) txt += ' → 모든 로봇에 공유';
+    const bonuses = [];
+    for (let i = 0; i < pl.masterN; i++) {
+      const stat = ['atk', 'hp', 'rng'][Math.floor(rnd(st) * 3)];
+      const dir = stat === 'rng' ? Math.floor(rnd(st) * 6) : null;
+      applyUpgrade(st, p, stat, dir);
+      bonuses.push(STAT_KO[stat] + (dir === null ? '' : '(' + DIR_NAMES[dir] + ')') + ' +1');
+    }
+    if (bonuses.length) txt += ', 숙련 보너스 ' + bonuses.join(' · ');
+    if (p.abil.includes('linkShare')) txt += ' → 모든 로봇에 공유';
     log(st, txt);
     ev.push({ k: 'upgrade', pid: p.id, at: { c: p.c, d: p.d } });
     resolveDeaths(st, ev);
@@ -939,10 +981,10 @@
 
   const ENGINE = {
     CARDS, HEROES, DEFAULT_CFG, DIR_NAMES, DIRV, ALL_CELLS, CENTER, MAXRING, COLS, MAXD,
-    DECK_RULES: DATA.DECK_RULES, poolFor: DATA.poolFor, validateDeck: DATA.validateDeck,
+    DECK_RULES: DATA.DECK_RULES, poolFor: DATA.poolFor, deckLimit: DATA.deckLimit, validateDeck: DATA.validateDeck,
     other, key, inGrid, valid, dirVec, hexDist, depth, ring, sectors,
     newGame, apply, check, preview, eff, inRange, enemiesInRange, reachable, attackablesFrom,
-    targetsFor, unitCells, cardCost, upgradeCost, inSudden, suddenDamage, pieceAt, pieceById, kingOf, nameOf, heroName, sideName, clone, linkCount, manualMoveRange,
+    targetsFor, unitCells, placementRows, cardCost, upgradeCost, upgradesLeft, inSudden, suddenDamage, pieceAt, pieceById, kingOf, nameOf, heroName, sideName, clone, linkCount, manualMoveRange,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = ENGINE;
   else root.CC = ENGINE;

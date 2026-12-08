@@ -56,14 +56,29 @@
         if (CC.attackablesFrom(st, p, { c: p.c, d: p.d, n: 0 }).includes(enKing.id) && CC.eff(st, p).atk >= 2) return { t: 'manual', pid: p.id, tid: enKing.id };
       }
     }
-    // 4) 주문
+    // 4) 강화 조합: 링크봇을 내고 강화하거나, 숙련을 다른 아군에게 적용한다.
+    const canUpgrade = CC.upgradesLeft(st, side) > 0 && ap >= CC.upgradeCost(st, side);
+    const link = own.find(p => p.abil.includes('linkShare'));
+    if (link && canUpgrade) return { t: 'upgrade', pid: link.id };
+
+    const linkCard = has('linkbot');
+    if (!link && linkCard && enKing) {
+      const cells = CC.unitCells(st, side).sort((a, b) => CC.hexDist(a, enKing) - CC.hexDist(b, enKing));
+      if (cells.length) return { t: 'play', uid: linkCard.uid, c: cells[0].c, d: cells[0].d };
+    }
+
+    const mu = has('masterup');
+    if (mu && ap >= mu.cost + 1) return { t: 'play', uid: mu.uid };
+    const targets = own.filter(p => !p.king && !p.token && !p.abil.includes('noAct'));
+    const target = (enKing && targets.sort((a, b) => CC.hexDist(a, enKing) - CC.hexDist(b, enKing))[0]) || myKing;
+    if (pl.masterN > 0 && canUpgrade && target) return { t: 'upgrade', pid: target.id };
+
+    // 5) 주문
     const quake = has('quake');
     if (quake) {
       const killE = foes.filter(p => !p.king && CC.eff(st, p).hp <= 1).length, killO = own.filter(p => !p.king && CC.eff(st, p).hp <= 1).length;
       if (killE - killO >= 2) return { t: 'play', uid: quake.uid };
     }
-    const mu = has('masterup');
-    if (mu && pl.masterN === 0) return { t: 'play', uid: mu.uid };
     const wheel = has('wheel');
     if (wheel && myKing && pl.undeadDeaths >= 3) {
       let best = -1, bestDmg = 0;
@@ -118,7 +133,7 @@
       const ex = hand.filter(h => h.uid !== bone.uid).sort((a, b) => a.cost - b.cost)[0];
       if (t && CC.eff(st, t).atk >= 3) return { t: 'play', uid: bone.uid, pid: t.id, ex: ex && ex.uid };
     }
-    // 5) 기물: 비싼 것부터, 적 왕에 가까운 칸
+    // 6) 기물: 비싼 것부터, 적 왕에 가까운 칸
     const units = hand.filter(h => h.cd.type === 'unit' && h.cost <= ap).sort((a, b) => b.cost - a.cost);
     if (units.length && enKing) {
       const cells = CC.unitCells(st, side);
@@ -135,17 +150,12 @@
         return a;
       }
     }
-    // 6) 남은 행동권: 비싼 카드가 손에 있으면 투자, 아니면 강화
+    // 7) 남은 행동권: 비싼 카드가 손에 있으면 투자, 아니면 강화
     if (ap > 0) {
       const expensive = hand.some(h => h.cost > ap && h.cost <= cfg.apCap);
       if (expensive && pl.invested === 0) return { t: 'invest', n: ap };
-      if (ap >= CC.upgradeCost(st, side) && (cfg.upgradeCost > 0 || pl.upgDisc)) {
-        const cand = own.filter(p => !p.king && !p.abil.includes('noAct'));
-        const link = cand.find(p => p.abil.includes('linkShare'));
-        const tgt = link || (enKing && cand.sort((a, b) => CC.hexDist(a, enKing) - CC.hexDist(b, enKing))[0]) || (myKing);
-        if (tgt) return { t: 'upgrade', pid: tgt.id, stat: Math.random() < 0.6 ? 'atk' : 'hp' };
-      }
     }
+    if (canUpgrade && target) return { t: 'upgrade', pid: target.id };
     return { t: 'end' };
   }
 

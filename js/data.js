@@ -58,22 +58,22 @@
   // 언데드 신규 카드는 해골 곡예사 버프 방침(체력 +1)을 따라 기획서 값보다 체력이 1 높다.
   const CARDS = {
     // ── 체스 ──
-    pawn:   { name: '통통 폰', short: '폰', race: 'chess', type: 'unit', cost: 1, atk: 2, hp: 3, rng: 1, mv: 1, link: { hp: 1 }, text: '연결 보너스: 체력 +1' },
-    archer: { name: '쏙쏙 궁수', short: '궁', race: 'chess', type: 'unit', cost: 1, atk: 1, hp: 2, rng: 3, mv: 1, link: { rng: 1 }, text: '연결 보너스: 사거리 +1' },
-    knight: { name: '깡총 나이트', short: '나', race: 'chess', type: 'unit', cost: 1, atk: 3, hp: 2, rng: 1, mv: 2, link: { atk: 1 }, text: '연결 보너스: 공격력 +1' },
-    wall:   { name: '단단 성벽', short: '벽', race: 'chess', type: 'unit', cost: 1, atk: 0, hp: 6, rng: 0, mv: 0, link: { hp: 1 }, abil: ['noAct'], text: '이동·공격하지 않는다. 연결 보너스: 체력 +1' },
-    herald: { name: '슝슝 전령', short: '전', race: 'chess', type: 'unit', cost: 2, atk: 3, hp: 5, rng: 2, mv: 3, link: { mv: 1 }, deploy: 'herald', text: '선언: 아군 기물 하나가 턴 종료 행동을 즉시 한 번 한다. 연결 보너스: 이동 +1' },
-    bishop: { name: '삐딱 비숍', short: '비', race: 'chess', type: 'unit', cost: 2, atk: 4, hp: 6, rng: 3, mv: 2, link: { rng: 1 }, moveDirs: [1, 5], atkSectors: [1, 2, 4, 5], text: '2시·10시 방향으로만 이동하고, 사선 방향 적만 공격한다. 연결 보너스: 사거리 +1' },
-    rook:   { name: '직진 룩', short: '룩', race: 'chess', type: 'unit', cost: 2, atk: 5, hp: 7, rng: 1, mv: 3, link: { hp: 1 }, straight: true, text: '12시 방향 직선으로만 이동한다. 막히면 멈춘다. 연결 보너스: 체력 +1' },
-    banner: { name: '펄럭 기수', short: '기', race: 'chess', type: 'unit', cost: 2, atk: 2, hp: 6, rng: 1, mv: 1, abil: ['banner'], text: '인접한 체스 기물의 연결 보너스를 2배로 만든다' },
-    trumpeter: { name: '뿌뿌 나팔수', short: '팔', race: 'chess', type: 'unit', cost: 2, atk: 2, hp: 4, rng: 1, mv: 1, link: { hp: 1 }, deploy: 'pawnTok', text: '선언: 인접한 빈 칸에 통통 폰 1기(토큰)를 소환한다. 연결 보너스: 체력 +1' },
-    guard:  { name: '철통 근위병', short: '근', race: 'chess', type: 'unit', cost: 2, atk: 3, hp: 7, rng: 1, mv: 1, link: { hp: 1 }, abil: ['guard'], text: '왕과 인접해 있으면 왕을 노린 공격을 대신 받는다. 연결 보너스: 체력 +1' },
+    pawn:   { name: '통통 폰', short: '폰', race: 'chess', type: 'unit', cost: 1, atk: 2, hp: 2, rng: 1, mv: 1, link: { hp: 1 }, text: '연결 보너스: 체력 +1' },
+    archer: { name: '쏙쏙 궁수', short: '궁', race: 'chess', type: 'unit', cost: 1, atk: 1, hp: 2, rng: 2, mv: 1, link: { rng: 1 }, text: '연결 보너스: 사거리 +1' },
+    knight: { name: '깡총 나이트', short: '나', race: 'chess', type: 'unit', cost: 1, atk: 2, hp: 2, rng: 1, mv: 2, link: { atk: 1 }, text: '연결 보너스: 공격력 +1' },
+    wall:   { name: '단단 성벽', short: '벽', race: 'chess', type: 'unit', cost: 1, atk: 0, hp: 5, rng: 0, mv: 0, link: { hp: 1 }, abil: ['noAct'], text: '이동·공격하지 않는다. 연결 보너스: 체력 +1' },
+    herald: { name: '슝슝 전령', short: '전', race: 'chess', type: 'unit', cost: 2, atk: 2, hp: 5, rng: 2, mv: 3, link: { mv: 1 }, deploy: 'herald', text: '선언: 아군 기물 하나가 턴 종료 행동을 즉시 한 번 한다. 연결 보너스: 이동 +1' },
+    bishop: { name: '삐딱 비숍', short: '비', race: 'chess', type: 'unit', cost: 2, atk: 3, hp: 6, rng: 3, mv: 2, link: { rng: 1 }, moveDirs: [1, 5], atkSectors: [1, 2, 4, 5], text: '2시·10시 방향으로만 이동하고, 사선 방향 적만 공격한다. 연결 보너스: 사거리 +1' },
+    rook:   { name: '직진 룩', short: '룩', race: 'chess', type: 'unit', cost: 2, atk: 4, hp: 7, rng: 1, mv: 3, link: { hp: 1 }, straight: true, text: '12시 방향 직선으로만 이동한다. 막히면 멈춘다. 연결 보너스: 체력 +1' },
+    banner: { name: '펄럭 기수', short: '기', race: 'chess', type: 'unit', cost: 2, atk: 2, hp: 5, rng: 1, mv: 1, abil: ['banner'], text: '인접한 체스 기물의 연결 보너스를 2배로 만든다' },
+    trumpeter: { name: '뿌뿌 나팔수', short: '팔', race: 'chess', type: 'unit', cost: 2, atk: 2, hp: 3, rng: 1, mv: 1, link: { hp: 1 }, deploy: 'pawnTok', text: '선언: 인접한 빈 칸에 통통 폰 1기(토큰)를 소환한다. 연결 보너스: 체력 +1' },
+    guard:  { name: '철통 근위병', short: '근', race: 'chess', type: 'unit', cost: 2, atk: 3, hp: 6, rng: 1, mv: 1, link: { hp: 1 }, abil: ['guard'], text: '왕과 인접해 있으면 왕을 노린 공격을 대신 받는다. 연결 보너스: 체력 +1' },
     pawntok: { name: '통통 폰(토큰)', short: '폰', race: 'chess', type: 'unit', cost: 0, atk: 2, hp: 3, rng: 1, mv: 1, link: { hp: 1 }, token: true, nodeck: true, text: '뿌뿌 나팔수가 부른 토큰' },
-    queen:  { name: '퀸', short: '퀸', race: 'chess', type: 'unit', cost: 3, atk: 8, hp: 10, rng: 3, mv: 3, link: { atk: 1, hp: 1 }, hero: true, of: 'chessking', text: '체스 킹 전용. 연결 보너스: 공격력 +1, 체력 +1' },
+    queen:  { name: '퀸', short: '퀸', race: 'chess', type: 'unit', cost: 3, atk: 7, hp: 10, rng: 3, mv: 3, link: { atk: 1, hp: 1 }, hero: true, of: 'chessking', text: '체스 킹 전용. 연결 보너스: 공격력 +1, 체력 +1' },
     castling: { name: '캐슬링', type: 'spell', cost: 1, target: 'ownChess', hero: true, of: 'chessking', text: '왕과 아군 체스 기물의 위치를 바꾼다' },
 
     // ── 로봇 ──
-    linkbot:  { name: '링크봇', short: '링', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 4, rng: 1, mv: 1, abil: ['linkShare'], hero: true, of: 'engineer', text: '기술자 전용. 이 로봇이 강화될 때마다 이번 게임의 모든 로봇(나중에 낼 로봇 포함)이 같은 강화를 영구히 얻는다' },
+    linkbot:  { name: '링크봇', short: '링', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 4, rng: 1, mv: 1, abil: ['linkShare'], hero: true, of: 'engineer', text: '기술로봇 전용. 이 로봇이 강화될 때마다 이번 게임의 모든 로봇(기술로봇 왕과 나중에 낼 로봇 포함)이 같은 강화를 영구히 얻는다' },
     smashbot: { name: '와장창봇', short: '와', race: 'robot', type: 'unit', cost: 1, atk: 2, hp: 3, rng: 1, mv: 1, abil: ['multi3'], text: '공격할 때 사거리 안의 적을 셋까지 공격한다' },
     laserbot: { name: '레이저봇', short: '레', race: 'robot', type: 'unit', cost: 1, atk: 3, hp: 2, rng: 2, mv: 1, text: '능력 없음' },
     vroombot: { name: '부릉봇', short: '부', race: 'robot', type: 'unit', cost: 2, atk: 4, hp: 7, rng: 1, mv: 2, abil: ['charge'], text: '돌격: 이번 턴에 이동한 칸 수만큼 공격력 +1' },
@@ -84,7 +84,7 @@
     shieldbot: { name: '방패봇', short: '방', race: 'robot', type: 'unit', cost: 2, atk: 3, hp: 8, rng: 1, mv: 1, abil: ['shield'], text: '인접한 아군 로봇이 받는 피해를 대신 받는다' },
     cannon:   { name: '대포봇', short: '대', race: 'robot', type: 'unit', cost: 2, atk: 5, hp: 6, rng: 3, mv: 0, text: '이동하지 않는다' },
     spinbot:  { name: '빙글빙글봇', short: '빙', race: 'robot', type: 'unit', cost: 3, atk: 6, hp: 10, rng: 1, mv: 1, abil: ['cleave'], text: '공격할 때 인접한 적 모두에게 피해를 준다' },
-    masterup: { name: '숙련된 강화!', type: 'spell', cost: 'cfg', target: 'none', hero: true, of: 'engineer', mastery: true, text: '이번 턴 강화 비용 -1. 이후 강화할 때마다 무작위 스탯 하나가 추가로 N 오른다. 다시 쓰면 새 N으로 덮어쓴다' },
+    masterup: { name: '숙련된 강화!', type: 'spell', cost: 'cfg', target: 'none', hero: true, of: 'engineer', mastery: true, text: '사거리 강화를 해금한다. 이번 턴 강화 횟수 +1, 내 다음 강화 비용은 1. 이번 게임에서 강화할 때마다 무작위 수치 +1을 N회 적용한다. 다시 쓰면 새 N을 적용한다' },
 
     // ── 언데드 ──
     skeleton: { name: '덜그럭 해골', short: '해', race: 'undead', type: 'unit', cost: 1, atk: 2, hp: 2, rng: 1, mv: 1, abil: ['deathSkull'], text: '유언: 적 왕 한 칸 뒤에 꼬마 해골을 소환한다' },
@@ -126,22 +126,30 @@
       name: '체스 킹', race: 'chess', color: '#3b6fd8',
       kingLink: { atk: 2, hp: 1 },
       desc: '이어진 체스 기물 하나당 왕이 공격력 +2, 체력 +1. 퀸과 캐슬링을 쓴다.',
-      deck: ['queen', 'herald', 'herald', 'bishop', 'bishop', 'pawn', 'bone', 'gust', 'quake', 'quake', 'sweep', 'wallup'],
+      deck: ['queen', 'herald', 'herald', 'bishop', 'bishop', 'pawn', 'bone', 'gust', 'quake', 'sweep', 'wallup', 'castling', 'guard', 'rook'],
     },
     engineer: {
-      name: '기술자', race: 'robot', color: '#d8902b',
-      desc: '강화. 링크봇과 숙련된 강화!로 로봇 전체를 키운다.',
-      deck: ['laserbot', 'shieldbot', 'shieldbot', 'vroombot', 'vroombot', 'vroombot', 'spinbot', 'spinbot', 'boombot', 'spearman', 'gust', 'wallup'],
+      name: '기술로봇', race: 'robot', color: '#d8902b',
+      desc: '왕도 로봇이라 링크봇의 공유 강화를 받는다. 숙련된 강화!로 로봇 전체를 키운다.',
+      deck: ['linkbot', 'masterup', 'laserbot', 'shieldbot', 'shieldbot', 'vroombot', 'vroombot', 'spinbot', 'boombot', 'spearman', 'gust', 'wallup', 'cannon', 'spanner'],
     },
     acrobat: {
       name: '해골 곡예사', race: 'undead', color: '#8a52c9',
       desc: '아군의 죽음을 힘으로 바꾼다. 해골을 쏟아 내고 수레바퀴로 굴린다.',
-      deck: ['skeleton', 'bonearcher', 'summoner', 'summoner', 'giant', 'giant', 'vampire', 'vampire', 'bone', 'bone', 'quake', 'gust'],
+      deck: ['skeleton', 'bonearcher', 'summoner', 'summoner', 'giant', 'giant', 'vampire', 'vampire', 'bone', 'quake', 'gust', 'harvest', 'wheel', 'ghoul'],
     },
   };
 
-  // 덱 규칙: 12장, 주문은 같은 카드 1장, 기물은 같은 카드 2장까지
-  const DECK_RULES = { size: 12, spellMax: 2, unitMax: 3, heroMax: 1 }; // heroMax: 영웅 전용 카드 한 종류의 최대 장수
+  // 왕은 고정 슬롯이며, 저장·전송하는 목록에는 뽑기 카드만 담는다.
+  const DECK_RULES = {
+    size: 15, spellMax: 1, unitMax: 2, heroMax: 1,
+    get drawSize() { return this.size - 1; },
+  };
+  function deckLimit(id) {
+    const card = CARDS[id];
+    const typeLimit = card.type === 'spell' ? DECK_RULES.spellMax : DECK_RULES.unitMax;
+    return card.hero ? Math.min(typeLimit, DECK_RULES.heroMax) : typeLimit;
+  }
   // 영웅의 카드 풀: 같은 종족 기물 + 그 영웅 전용 카드 + 범용 주문
   function poolFor(heroId) {
     const h = HEROES[heroId];
@@ -155,18 +163,18 @@
   function validateDeck(heroId, list) {
     if (!HEROES[heroId]) return '알 수 없는 영웅';
     if (!Array.isArray(list)) return '덱이 없습니다';
-    if (list.length !== DECK_RULES.size) return `덱은 ${DECK_RULES.size}장이어야 합니다 (지금 ${list.length}장)`;
+    if (list.length !== DECK_RULES.drawSize) return `덱은 ${DECK_RULES.size}장이어야 합니다 (왕 포함, 지금 ${list.length + 1}장)`;
     const pool = new Set(poolFor(heroId)), cnt = {};
     for (const id of list) {
       if (!pool.has(id)) return `${CARDS[id] ? CARDS[id].name : id}은(는) 이 영웅이 쓸 수 없습니다`;
       cnt[id] = (cnt[id] || 0) + 1;
-      const max = Math.min(CARDS[id].type === 'spell' ? DECK_RULES.spellMax : DECK_RULES.unitMax, CARDS[id].hero ? DECK_RULES.heroMax : 9);
+      const max = deckLimit(id);
       if (cnt[id] > max) return `${CARDS[id].name}은(는) ${max}장까지 넣을 수 있습니다`;
     }
     return null;
   }
 
-  const DATA = { DEFAULT_CFG, CFG_LABELS, CARDS, HEROES, DECK_RULES, poolFor, validateDeck };
+  const DATA = { DEFAULT_CFG, CFG_LABELS, CARDS, HEROES, DECK_RULES, poolFor, deckLimit, validateDeck };
   if (typeof module !== 'undefined' && module.exports) module.exports = DATA;
   else root.CCDATA = DATA;
 })(typeof window !== 'undefined' ? window : globalThis);

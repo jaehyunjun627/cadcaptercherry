@@ -26,28 +26,63 @@ const hpOf = (st, p) => CC.eff(st, p).hp;
 
 // ── 덱 규칙 ──
 {
-  ok(CC.validateDeck('chessking', CC.HEROES.chessking.deck) === null, '추천 덱은 유효');
-  ok(!CC.validateDeck('chessking', ['gust', 'gust', 'pawn', 'pawn', 'pawn', 'archer', 'archer', 'knight', 'knight', 'wall', 'queen', 'bone']), '주문 2장·기물 3장은 허용');
-  ok(!!CC.validateDeck('chessking', ['gust', 'gust', 'gust', 'pawn', 'pawn', 'archer', 'archer', 'knight', 'knight', 'wall', 'queen', 'bone']), '주문 3장은 거부');
-  ok(!!CC.validateDeck('chessking', ['pawn', 'pawn', 'pawn', 'pawn', 'archer', 'archer', 'knight', 'knight', 'wall', 'queen', 'bone', 'gust']), '기물 4장은 거부');
-  ok(!!CC.validateDeck('chessking', ['queen', 'queen', 'pawn', 'pawn', 'archer', 'archer', 'knight', 'knight', 'wall', 'wall', 'bone', 'gust']), '영웅 전용 카드 2장은 거부');
-  ok(!CC.validateDeck('engineer', ['spearman', 'spearman', 'spearman', 'wallup', 'wallup', 'spike', 'linkbot', 'masterup', 'laserbot', 'laserbot', 'smashbot', 'bone']), '중립 카드는 모든 영웅이 사용');
-  ok(!!CC.validateDeck('acrobat', ['linkbot', 'skeleton', 'skeleton', 'summoner', 'summoner', 'summoner', 'ghoul', 'ghoul', 'giant', 'bone', 'quake', 'gust']), '링크봇은 기술자 전용');
+  const deck = CC.HEROES.chessking.deck;
+  const replace = (from, to) => deck.map(id => id === from ? to : id);
+  for (const [hero, { deck: cards }] of Object.entries(CC.HEROES)) {
+    ok(cards.length === 14 && !CC.validateDeck(hero, cards), hero + ' 추천 덱은 뽑기 카드 14장');
+    ok(CC.poolFor(hero).includes('spearman') && CC.poolFor(hero).includes('wallup'), hero + ' 중립 카드 사용 가능');
+  }
+  ok(CC.validateDeck('chessking', replace('gust', 'bone'))?.includes('1장까지'), '같은 주문 2장은 거부');
+  ok(CC.validateDeck('chessking', replace('pawn', 'bishop'))?.includes('2장까지'), '같은 기물 3장은 거부');
+  ok(CC.validateDeck('chessking', replace('pawn', 'queen'))?.includes('1장까지'), '같은 영웅 전용 기물 2장은 거부');
+  ok(CC.validateDeck('chessking', replace('pawn', 'king'))?.includes('쓸 수 없습니다'), '왕은 고정 슬롯이며 뽑기 카드로 넣을 수 없음');
+  ok(CC.validateDeck('chessking', replace('pawn', 'linkbot'))?.includes('쓸 수 없습니다'), '다른 영웅 전용 카드는 거부');
+  ok(CC.validateDeck('chessking', replace('pawn', 'smashbot'))?.includes('쓸 수 없습니다'), '다른 종족 기물은 거부');
   ok(!CC.CARDS.merge && !CC.CARDS.mergebot, '합체 프로토콜 삭제');
-  ok(!!CC.validateDeck('chessking', ['linkbot', 'pawn', 'archer', 'archer', 'knight', 'knight', 'wall', 'wall', 'queen', 'queen', 'bone', 'gust']), '다른 종족 기물은 거부');
-  ok(!!CC.validateDeck('engineer', ['harvest', 'linkbot', 'linkbot', 'smashbot', 'smashbot', 'laserbot', 'laserbot', 'vroombot', 'vroombot', 'cannon', 'cannon', 'gust']), '다른 영웅 전용 카드는 거부');
-  ok(!!CC.validateDeck('chessking', ['pawn']), '장수 부족은 거부');
-  const bad = ['gust', 'gust', 'gust', 'pawn', 'pawn', 'archer', 'archer', 'knight', 'knight', 'wall', 'queen', 'bone'];
-  const st = CC.newGame({ heroA: 'chessking', heroB: 'engineer', decks: { A: bad } });
-  ok(st.players.A.deck.length === 12 && st.players.A.deck.filter(x => x.id === 'gust').length <= 2, '잘못된 덱은 추천 덱으로 대체');
+  ok(!!CC.validateDeck('chessking', deck.slice(0, 12)), '기존 12장 덱은 거부');
+  const st = CC.newGame({ heroA: 'chessking', heroB: 'engineer', decks: { A: deck.slice(0, 12) } });
+  const drawn = st.players.A.deck.map(x => x.id).sort();
+  ok(drawn.join() === deck.slice().sort().join() && st.pieces.filter(p => p.side === 'A' && p.king).length === 1, '잘못된 덱은 추천 덱으로 대체하고 왕 1기 자동 배치');
+}
+// ── 초기 배치: 선언 생략, 첫 정규 사용에 숙련 1 ──
+{
+  const st = CC.newGame({ heroA: 'acrobat', heroB: 'chessking', seed: 7, first: 'A' });
+  const pl = st.players.A;
+  const card = pl.deck.find(x => x.id === 'summoner');
+  const result = CC.apply(st, 'A', { t: 'place', uid: card.uid, c: 2, d: 16 });
+  ok(result.ok && result.ev.some(e => e.k === 'deploy') && !st.pieces.some(p => p.token) &&
+    !st.log.some(l => l.t.includes('선언:')) && pl.mastery[card.uid] === undefined && pl.deck.at(-1) === card,
+  '초기 소환사는 배치되고 덱 밑으로 이동하지만 토큰·선언·숙련은 없음');
+  st.phase = 'play';
+  pl.ap = 2;
+  pl.hand.push(pl.deck.pop());
+  const play = CC.apply(st, 'A', { t: 'play', uid: card.uid, c: 6, d: 14 });
+  ok(play.ok && pl.mastery[card.uid] === 1 && st.pieces.filter(p => p.card === 'minisk').length === 1,
+    '초기 배치에 쓴 소환사의 첫 정규 사용은 숙련 1로 선언 발동');
+}
+// ── 시작 배치: 선공 뒤 1줄, 후공 뒤 2줄 ──
+for (const first of ['A', 'B']) {
+  const st = CC.newGame({ heroA: 'chessking', heroB: 'engineer', seed: 7, first });
+  const second = CC.other(first);
+  const tryPlace = (side, row) => {
+    const card = st.players[side].deck.find(c => CC.CARDS[c.id].type === 'unit' && CC.CARDS[c.id].cost <= 2);
+    const cell = CC.unitCells(st, side).find(x => CC.depth(side, x.d) === row);
+    return CC.apply(st, side, { t: 'place', uid: card.uid, ...cell }).ok;
+  };
+  ok(!tryPlace(first, 1), '선공은 두 번째 줄에 놓을 수 없음: ' + first);
+  CC.apply(st, first, { t: 'placeDone' });
+  const highlighted = CC.unitCells(st, second, true);
+  ok(highlighted.some(x => CC.depth(second, x.d) === 1) &&
+    highlighted.every(x => CC.depth(second, x.d) < 2) &&
+    !tryPlace(second, 2) && tryPlace(second, 1), '후공은 두 번째 줄까지 초기 배치: ' + second);
 }
 // ── 체스 ──
 {
   const st = blank();
   const pawn = put(st, 'A', 'pawn', 2, 10); put(st, 'A', 'knight', 2, 12);
-  ok(CC.eff(st, pawn).maxHp === 4, '연결 보너스 1');
+  ok(CC.eff(st, pawn).maxHp === CC.CARDS.pawn.hp + 1, '연결 보너스 1');
   put(st, 'A', 'banner', 1, 9);
-  ok(CC.eff(st, pawn).maxHp === 7, '펄럭 기수 인접 시 연결 보너스 2배');
+  ok(CC.eff(st, pawn).maxHp === CC.CARDS.pawn.hp + 4, '펄럭 기수 인접 시 연결 보너스 2배');
 }
 {
   const st = blank();
@@ -71,7 +106,7 @@ const hpOf = (st, p) => CC.eff(st, p).hp;
   const st = blank();
   const r = put(st, 'A', 'rook', 3, 11); const w = put(st, 'B', 'wall', 3, 5);
   endA(st);
-  ok(r.c === 3 && r.d === 7 && w.dmg === 5, '룩은 직진하다 막히면 멈추고 공격');
+  ok(r.c === 3 && r.d === 7 && w.dmg === CC.CARDS.rook.atk, '룩은 직진하다 막히면 멈추고 공격');
 }
 {
   const st = blank();
@@ -323,24 +358,68 @@ const hpOf = (st, p) => CC.eff(st, p).hp;
 {
   const st = blank('engineer', 'chessking');
   const lb = put(st, 'A', 'linkbot', 4, 12);
-  CC.apply(st, 'A', { t: 'upgrade', pid: lb.id, stat: 'hp' });
+  CC.apply(st, 'A', { t: 'upgrade', pid: lb.id });
   st.pieces = st.pieces.filter(p => p !== lb); // 링크봇 사망
   const u = give(st, 'A', 'laserbot');
   CC.apply(st, 'A', { t: 'play', uid: u, c: 3, d: 13 });
   const lz = st.pieces.find(p => p.card === 'laserbot');
-  ok(CC.eff(st, lz).maxHp === CC.CARDS.laserbot.hp + 1, '링크봇 체력 강화: 링크봇이 죽은 뒤 새로 낸 로봇도 체력 +1');
+  ok(CC.eff(st, lz).maxHp === CC.CARDS.laserbot.hp + 1 && CC.eff(st, lz).atk === CC.CARDS.laserbot.atk + 1, '링크봇 사망 후 새 로봇에도 공격력·최대 체력 +1');
 }
-// ── 숙련된 강화!: 이번 턴 강화 비용 -1 ──
+// ── 일반 강화: 카드 사본별로 저장되고 다음 턴 다시 사용 가능 ──
 {
   const st = blank('engineer', 'chessking');
-  const r = put(st, 'A', 'laserbot', 4, 12);
-  const u = give(st, 'A', 'masterup'); st.players.A.ap = 2;
-  CC.apply(st, 'A', { t: 'play', uid: u });
-  const ap0 = st.players.A.ap;
-  CC.apply(st, 'A', { t: 'upgrade', pid: r.id, stat: 'atk' });
-  ok(ap0 === 1 && st.players.A.ap === 1, '숙련된 강화!: 이번 턴 강화 비용 0 (기본 1 - 1)');
-  endA(st); st.active = 'A'; st.players.A.ap = 3; st.players.A.upgDisc = 0; // 다음 턴 시작 시 초기화
-  ok(CC.upgradeCost(st, 'A') === 1, '다음 턴에는 강화 비용이 돌아옴');
+  const uid = give(st, 'A', 'laserbot'), otherUid = give(st, 'A', 'laserbot');
+  const pl = st.players.A;
+  const deploy = (card, c) => CC.apply(st, 'A', { t: 'play', uid: card, c, d: 14 });
+  deploy(uid, 2);
+  const first = st.pieces.find(p => p.cardUid === uid);
+  first.dmg = 1;
+  ok(!CC.apply(st, 'A', { t: 'upgrade', pid: first.id, stat: 'rng', dir: 0 }).ok, '일반 강화는 사거리 선택 불가');
+  ok(CC.apply(st, 'A', { t: 'upgrade', pid: first.id }).ok &&
+    first.atk === 4 && first.hp === 3 && first.dmg === 1 && first.mv === 1 && first.dir.every(n => n === 0),
+  '한 번의 강화로 공격력·최대 체력 +1, 기존 피해·이동·사거리 유지');
+  ok(!CC.apply(st, 'A', { t: 'upgrade', pid: first.id }).ok, '두 번째 기본 강화는 같은 턴에 거부');
+  endA(st); endB(st);
+  ok(CC.upgradesLeft(st, 'A') === 1, '새 턴에 기본 강화 횟수 복구');
+  st.pieces = st.pieces.filter(p => p !== first);
+  const i = pl.deck.findIndex(c => c.uid === uid);
+  if (i >= 0) pl.hand.push(pl.deck.splice(i, 1)[0]);
+  deploy(uid, 2); deploy(otherUid, 6);
+  const replayed = st.pieces.find(p => p.cardUid === uid), other = st.pieces.find(p => p.cardUid === otherUid);
+  ok(replayed?.atk === 4 && replayed.hp === 3 && other?.atk === 3 && other.hp === 2, '같은 UID에만 강화가 남음');
+}
+// ── 숙련된 강화!: 추가 사용 횟수, 고정 비용, 해금, 독립 숙련 보너스 ──
+{
+  const st = blank('engineer', 'chessking');
+  const p = put(st, 'A', 'laserbot', 4, 12);
+  const pl = st.players.A;
+  const uid = give(st, 'A', 'masterup');
+  st.cfg.upgradeCost = 2;
+  const upgrade = options => CC.apply(st, 'A', { t: 'upgrade', pid: p.id, ...options });
+  const total = () => p.atk + p.hp + p.dir.reduce((sum, n) => sum + n, 0);
+  upgrade();
+  pl.mastery[uid] = 1; // 두 번째 사용에 해당하는 N
+  CC.apply(st, 'A', { t: 'play', uid });
+  ok(CC.upgradesLeft(st, 'A') === 1 && CC.upgradeCost(st, 'A') === 1, '주문이 이번 턴 강화 1회와 비용 1을 부여');
+  const ap = pl.ap, before = total(), rng = st.rng;
+  ok(!upgrade({ stat: 'rng', dir: 1.5 }).ok && pl.ap === ap && st.rng === rng, '잘못된 사거리 입력은 강화와 난수를 소비하지 않음');
+  ok(upgrade({ stat: 'rng', dir: 0 }).ok && p.dir[0] >= 1 && total() === before + 3 &&
+    pl.ap === ap - 1 && CC.upgradeCost(st, 'A') === 2 && !upgrade().ok,
+  '사거리 +1과 N회 보너스, 비용 1은 한 번만 소비');
+  endA(st); endB(st);
+  ok(pl.masterN === 2 && CC.upgradesLeft(st, 'A') === 1 && upgrade({ stat: 'rng', dir: 0 }).ok,
+    '숙련 보너스와 사거리 해금은 다음 턴에도 유지');
+}
+{
+  const st = blank('engineer', 'chessking');
+  st.cfg.upgradeCost = 0;
+  const p = put(st, 'A', 'laserbot', 4, 12);
+  const uid = give(st, 'A', 'masterup');
+  CC.apply(st, 'A', { t: 'play', uid });
+  endA(st); endB(st);
+  ok(CC.upgradesLeft(st, 'A') === 1 && CC.upgradeCost(st, 'A') === 1, '추가 횟수는 만료되지만 미사용 비용 1은 다음 강화까지 남음');
+  CC.apply(st, 'A', { t: 'upgrade', pid: p.id });
+  ok(CC.upgradeCost(st, 'A') === 0, '고정 비용을 한 번 소비한 뒤 설정 비용으로 복귀');
 }
 // ── 서든데스 ──
 {
@@ -357,6 +436,59 @@ const hpOf = (st, p) => CC.eff(st, p).hp;
   for (let r = 1; r <= 8; r++) { endA(st); endB(st); if (st.phase === 'over') break; }
   const left = CC.ALL_CELLS.filter(x => !st.removed[CC.key(x.c, x.d)]).length;
   ok(left === 19, '맵 축소는 2고리(19칸)에서 멈춤 (남은 칸 ' + left + ')');
+}
+
+// ── 영웅 기물: 직접 강화와 턴 종료 자동 공격 ──
+for (const hero of Object.keys(CC.HEROES)) {
+  const st = blank(hero, 'chessking');
+  const king = CC.kingOf(st, 'A');
+  king.c = 4; king.d = 8;
+  const enemy = put(st, 'B', 'wall', 4, 6);
+  st.players.A.ap = 1;
+  const upgrade = CC.apply(st, 'A', { t: 'upgrade', pid: king.id });
+  ok(upgrade.ok && king.atk === 2 && king.hp === 21 && st.players.A.ap === 0, hero + ' 왕 직접 강화');
+  const preview = CC.preview(st, 'A');
+  const end = endA(st);
+  ok(preview.some(e => e.k === 'atk' && e.pid === king.id && e.tid === enemy.id) &&
+    end.ok && enemy.dmg === 2 && king.c === 4 && king.d === 8,
+  hero + ' 왕이 행동권 없이 턴 종료에 제자리 공격');
+}
+for (const linkbotFuture of [true, false]) {
+  const st = blank('engineer', 'chessking');
+  st.cfg.linkbotFuture = linkbotFuture;
+  const link = put(st, 'A', 'linkbot', 4, 12);
+  const king = CC.kingOf(st, 'A'), enemyKing = CC.kingOf(st, 'B');
+  const upgrade = CC.apply(st, 'A', { t: 'upgrade', pid: link.id });
+  ok(upgrade.ok && king.race === 'robot' && CC.eff(st, king).atk === 2 &&
+    CC.eff(st, king).maxHp === 21 && CC.eff(st, enemyKing).atk === 1,
+  '기술로봇 왕에게만 링크봇 공유 강화 적용 (향후 로봇 공유 ' + linkbotFuture + ')');
+}
+
+// ── 봇: 기물·투자보다 강화 조합을 먼저 실행 ──
+{
+  const bot = require('../js/bot.js');
+  const st = blank('engineer', 'chessking');
+  const pl = st.players.A;
+  const robot = put(st, 'A', 'laserbot', 4, 12);
+  const link = put(st, 'A', 'linkbot', 2, 12);
+  const spell = give(st, 'A', 'masterup');
+  give(st, 'A', 'vroombot');
+  pl.ap = 3;
+  const first = bot.nextAction(st, 'A');
+  ok(first.t === 'upgrade' && first.pid === link.id && CC.apply(st, 'A', first).ok, '봇은 링크봇을 먼저 강화');
+  st.pieces = st.pieces.filter(p => p !== link);
+  const second = bot.nextAction(st, 'A');
+  ok(second.t === 'play' && second.uid === spell && CC.apply(st, 'A', second).ok, '링크봇이 없으면 강화할 행동권을 남기고 숙련 주문 사용');
+  const third = bot.nextAction(st, 'A');
+  ok(third.t === 'upgrade' && third.pid === robot.id && CC.apply(st, 'A', third).ok, '봇은 숙련 주문 직후 다른 아군을 강화');
+  ok(bot.nextAction(st, 'A').t !== 'upgrade', '봇은 강화 횟수를 다 쓴 뒤 시도하지 않음');
+
+  const lowAp = blank('engineer', 'chessking');
+  lowAp.players.A.ap = 1;
+  give(lowAp, 'A', 'masterup');
+  const linkUid = give(lowAp, 'A', 'linkbot');
+  const deploy = bot.nextAction(lowAp, 'A');
+  ok(deploy.t === 'play' && deploy.uid === linkUid && CC.apply(lowAp, 'A', deploy).ok, '봇은 손에 든 링크봇을 먼저 배치');
 }
 
 console.log(`\n${pass} 통과 · ${fail} 실패`);

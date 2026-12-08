@@ -27,7 +27,7 @@ function play(hA, dA, hB, dB, seed) {
 // hero가 deck으로 상대 전원(각자의 현재 덱)과 붙었을 때 점수
 function score(hero, deck, best, n, seedBase) {
   let w = 0, t = 0;
-  for (const o of heroes) for (let i = 0; i < n; i++) {
+  for (const o of heroes.filter(o => o !== hero)) for (let i = 0; i < n; i++) {
     const seed = seedBase + i * 31 + heroes.indexOf(o) * 7919;
     const meA = i % 2 === 0;
     const r = meA ? play(hero, deck, o, best[o], seed) : play(o, best[o], hero, deck, seed);
@@ -67,7 +67,7 @@ for (let r = 0; r < ROUNDS; r++) {
 const N = 300;
 function table(decks) {
   const out = {};
-  for (const a of heroes) { out[a] = {}; for (const b of heroes) { let w = 0; for (let i = 0; i < N; i++) { const seed = 9e6 + i; const r = i % 2 ? play(b, decks[b], a, decks[a], seed) : play(a, decks[a], b, decks[b], seed); const me = i % 2 ? 'B' : 'A'; w += r === me ? 1 : r === 'draw' ? 0.5 : 0; } out[a][b] = w / N; } }
+  for (const a of heroes) { out[a] = {}; for (const b of heroes.filter(b => b !== a)) { let w = 0; for (let i = 0; i < N; i++) { const seed = 9e6 + i; const r = i % 2 ? play(b, decks[b], a, decks[a], seed) : play(a, decks[a], b, decks[b], seed); const me = i % 2 ? 'B' : 'A'; w += r === me ? 1 : r === 'draw' ? 0.5 : 0; } out[a][b] = w / N; } }
   return out;
 }
 const tb = table(best), ts = table(start);
@@ -77,6 +77,6 @@ console.log('\n추천 덱 (봇 QA 기준)');
 for (const h of heroes) console.log(`- ${CC.HEROES[h].name} [${(os[h] * 100).toFixed(0)}% → ${(ob[h] * 100).toFixed(0)}%]: ${fmt(best[h])}`);
 console.log('\n매치업 승률 (행 영웅 기준, 추천 덱끼리)');
 console.log('            ' + heroes.map(h => CC.HEROES[h].name.padEnd(8)).join(''));
-for (const a of heroes) console.log(CC.HEROES[a].name.padEnd(10) + heroes.map(b => ((tb[a][b] * 100).toFixed(0) + '%').padEnd(9)).join(''));
+for (const a of heroes) console.log(CC.HEROES[a].name.padEnd(10) + heroes.map(b => (a === b ? '—' : (tb[a][b] * 100).toFixed(0) + '%').padEnd(9)).join(''));
 if (ERRS.length) console.log('\n엔진/봇 오류 ' + ERRS.length + '건: ' + ERRS.slice(0, 5).join(' | '));
 console.log('\nJSON ' + JSON.stringify(best));

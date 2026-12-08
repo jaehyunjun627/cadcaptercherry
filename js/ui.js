@@ -680,7 +680,8 @@
     const active = st.active === side && st.phase !== 'over';
     const extra = [];
     if (pl.hero === 'acrobat') extra.push(`죽은 언데드 <b>${pl.undeadDeaths}</b>`);
-    if (pl.masterN > 0) extra.push(`숙련 강화 <b>+${pl.masterN}</b>`);
+    if (pl.masterN > 0) extra.push(`숙련 강화 <b>무작위 +1 × ${pl.masterN}</b>`);
+    if (pl.nextUpgradeOne) extra.push('다음 강화 비용 <b>1</b>');
     const rb = pl.rb; if (rb.atk || rb.hp || rb.dir.some(x => x)) extra.push(`로봇 공유 <b>공+${rb.atk} 체+${rb.hp}${rb.dir.some(x => x) ? ' 사거리↑' : ''}</b>`);
     return `<div class="bar"><div class="who"><span style="display:flex;align-items:center;gap:8px"><span class="dot ${side}"></span><b>${esc(HEROES[pl.hero].name)}</b><span class="sub">${whoTag(side)} · ${side === 'A' ? '아래' : '위'}${st.first === side ? ' · 선공' : ''}</span></span>${active ? '<span class="turnbadge">차례</span>' : ''}</div>
       <div class="kv"><span>왕 체력 <b>${Math.max(0, ke.hp)}/${ke.maxHp}</b></span><span>공 <b>${k ? CC.eff(st, k).atk : 0}</b></span></div>
@@ -693,7 +694,7 @@
     if (!p) return `<div class="bar info empty"><h3>기물 정보</h3><p>보드의 기물을 누르면 스탯과 사거리가 보입니다. 내 기물이면 여기서 행동·강화를 고릅니다.</p></div>`;
     const e = CC.eff(st, p), cd = CARDS[p.card], mine = p.side === actingSide();
     const dirs = e.dir.map((v, i) => v ? `${CC.DIR_NAMES[i]}+${v}` : '').filter(Boolean).join(', ');
-    let txt = p.king ? `${HEROES[st.players[p.side].hero].name}의 왕. 체력이 0이 되면 패배합니다. 스스로 이동하지 않고 '행동'으로 1칸 움직입니다.` + (HEROES[st.players[p.side].hero].kingLink ? ' 이어진 체스 기물 하나당 공격력 +2, 체력 +1.' : '') : cd.text;
+    let txt = p.king ? `${HEROES[st.players[p.side].hero].name}의 왕. 체력이 0이 되면 패배합니다. 턴 종료에 사거리 안의 적을 자동 공격하며, 이동은 '행동'으로 1칸 합니다.` + (HEROES[st.players[p.side].hero].kingLink ? ' 이어진 체스 기물 하나당 공격력 +2, 체력 +1.' : '') + (p.race === 'robot' ? ' 로봇 종족이라 링크봇의 공유 강화를 받습니다.' : '') : cd.text;
     let btns = '';
     const pd = S.pending;
     if (mine && canAct() && st.phase === 'play') {
@@ -701,11 +702,12 @@
         btns = `<p>${pd.to ? '공격할 적(빨간 테두리)을 누르거나, 이동만 하고 끝내세요.' : '이동할 칸(초록)이나 공격할 적(빨간 테두리)을 고르세요.'}</p><div class="btns">${pd.to ? '<button class="btn sm pri" data-act="manualgo">이동만 하고 끝내기</button>' : ''}<button class="btn sm" data-act="cancel">취소</button></div>`;
       } else if (pd && pd.k === 'upgrade' && pd.pid === p.id) {
         btns = pd.stat === 'rng' ? `<p>사거리를 늘릴 방향을 보드의 화살표로 고르세요.</p><div class="btns"><button class="btn sm" data-act="cancel">취소</button></div>` :
-          `<div class="btns"><button class="btn sm" data-act="upg" data-s="atk">공격력 +1</button><button class="btn sm" data-act="upg" data-s="hp">체력 +1</button><button class="btn sm" data-act="upg" data-s="rng">사거리 +1 (방향)</button><button class="btn sm" data-act="cancel">취소</button></div>`;
+          `<div class="btns"><button class="btn sm" data-act="upg" data-s="both">공격력·최대 체력 +1</button><button class="btn sm" data-act="upg" data-s="rng">사거리 +1 (방향)</button><button class="btn sm" data-act="cancel">취소</button></div>`;
       } else {
         const ac = st.cfg.actionCost, uc = CC.upgradeCost(st, p.side), ap = st.players[p.side].ap;
         const canManual = !p.abil.includes('noAct') && !(st.cfg.manualOncePerPiece && p.manual) && ap >= ac;
-        btns = `<div class="btns"><button class="btn sm" data-act="manual" ${canManual ? '' : 'disabled'}>행동 (${ac})</button><button class="btn sm" data-act="upgrade" ${ap >= uc ? '' : 'disabled'}>강화 (${uc})</button></div>`;
+        const left = CC.upgradesLeft(st, p.side);
+        btns = `<div class="btns"><button class="btn sm" data-act="manual" ${canManual ? '' : 'disabled'}>행동 (${ac})</button><button class="btn sm" data-act="upgrade" ${ap >= uc && left > 0 ? '' : 'disabled'}>강화 (${uc} · ${left}회 남음)</button></div>`;
       }
     }
     return `<div class="bar info"><h3><span class="dot ${p.side}"></span> ${esc(CC.nameOf(st, p))}</h3>
@@ -716,13 +718,19 @@
   function cardHtml(card, side, opt) {
     const st = S.st, cd = CARDS[card.id], cost = CC.cardCost(st, cd), pl = st.players[side];
     const N = (pl.mastery[card.uid] || 0) + 1;
+    const saved = pl.cardUpgrades?.[card.uid];
+    const shared = cd.race === 'robot' ? pl.rb : null;
+    const range = CC.DIR_NAMES.map((name, i) => {
+      const bonus = (saved?.dir[i] || 0) + (shared?.dir[i] || 0);
+      return bonus ? name + ' +' + bonus : '';
+    }).filter(Boolean).join(' · ');
     const on = opt.on ? ' on' : '', no = opt.dim ? ' no' : '', mull = opt.mull ? ' mull' : '';
     return `<button class="card${on}${no}${mull}" data-act="${opt.act || 'card'}" data-uid="${esc(card.uid)}">
       <span class="cost">${cost}</span>
       <span class="nm">${esc(cd.name)}</span>
       <span class="tp">${cd.type === 'unit' ? RACE_KO[cd.race] + ' 기물' : '주문'}${cd.hero ? ' · <b class="hero">영웅 전용</b>' : ''}${cd.mastery ? ' · 다음 N=' + N : ''}</span>
       ${iconOf(card.id) ? `<span class="cart"><img src="${iconOf(card.id)}" alt=""></span>` : ''}
-      ${cd.type === 'unit' ? `<span class="st"><span>공 ${cd.atk}</span><span>체 ${cd.hp}</span><span>사 ${cd.rng}</span><span>이 ${cd.mv}</span></span>` : ''}
+      ${cd.type === 'unit' ? `<span class="st"><span>공 ${cd.atk + (saved?.atk || 0) + (shared?.atk || 0)}</span><span>체 ${cd.hp + (saved?.hp || 0) + (shared?.hp || 0)}</span><span>사 ${cd.rng}</span><span>이 ${cd.mv}</span></span>${range ? `<span class="tp">사거리 ${range}</span>` : ''}` : ''}
       <span class="tx">${esc(cd.text)}</span></button>`;
   }
 
@@ -734,7 +742,10 @@
       if (S.mode === 'hot') return '';
       return '상대 차례입니다. 상대 기물이 턴 끝에 어떻게 움직일지 화살표로 보입니다.';
     }
-    if (st.phase === 'place') return pd ? '파란 칸(맨 뒷열)에 놓으세요.' : `덱에서 기물을 골라 맨 뒷열에 놓으세요. 비용 합계 ${st.cfg.placeBudget}까지, 주문은 낼 수 없습니다.`;
+    if (st.phase === 'place') {
+      const rows = CC.placementRows(st, actingSide());
+      return pd ? `뒤 ${rows}줄의 파란 칸에 놓으세요.` : `덱에서 기물을 골라 뒤 ${rows}줄에 놓으세요. 비용 합계 ${st.cfg.placeBudget}까지, 주문은 낼 수 없습니다.`;
+    }
     if (st.phase === 'mulligan') return '바꿀 카드를 눌러 고른 뒤 확정하세요. 한 번만 바꿀 수 있습니다.';
     if (pd && pd.k === 'play') {
       const k = pd.info.kind, nm = CARDS[pd.cardId].name;
@@ -856,21 +867,21 @@
     hero.deck.forEach(id => (rec[id] = (rec[id] || 0) + 1));
     const err = CC.validateDeck(h, list), pool = CC.poolFor(h);
     const sorter = (a, b) => cardCostIn(CARDS[a]) - cardCostIn(CARDS[b]) || CARDS[a].name.localeCompare(CARDS[b].name, 'ko');
-    const groups = [['영웅 전용 (1장)', id => CARDS[id].hero], [RACE_KO[hero.race] + ' 기물', id => !CARDS[id].hero && CARDS[id].type === 'unit' && CARDS[id].race !== 'neutral'], ['중립 기물', id => CARDS[id].race === 'neutral'], ['공용 주문', id => !CARDS[id].hero && CARDS[id].type === 'spell']];
+    const groups = [[`영웅 전용 (최대 ${R.heroMax}장)`, id => CARDS[id].hero], [RACE_KO[hero.race] + ' 기물', id => !CARDS[id].hero && CARDS[id].type === 'unit' && CARDS[id].race !== 'neutral'], ['중립 기물', id => CARDS[id].race === 'neutral'], ['공용 주문', id => !CARDS[id].hero && CARDS[id].type === 'spell']];
     const row = id => {
-      const cd = CARDS[id], n = cnt[id] || 0, max = Math.min(cd.type === 'spell' ? R.spellMax : R.unitMax, cd.hero ? R.heroMax : 9);
+      const cd = CARDS[id], n = cnt[id] || 0, max = CC.deckLimit(id);
       const stat = cd.type === 'unit' ? `공 ${cd.atk} · 체 ${cd.hp} · 사 ${cd.rng} · 이 ${cd.mv}` : '주문';
       const ic = iconOf(id);
       return `<div class="drow${n ? ' in' : ''}"><span class="cost">${cardCostIn(cd)}</span>${ic ? `<img class="dicon" src="${ic}" alt="">` : '<span class="dicon"></span>'}
         <div class="dmain"><b>${esc(cd.name)}</b> <span class="sub">${stat}</span>${rec[id] ? ` <span class="rec">추천 ×${rec[id]}</span>` : ''}<div class="dtx">${esc(cd.text)}</div></div>
-        <div class="dctl"><button class="btn sm" data-act="deckm" data-id="${id}" ${n ? '' : 'disabled'} aria-label="${esc(cd.name)} 빼기">−</button><b>${n}/${max}</b><button class="btn sm" data-act="deckp" data-id="${id}" ${n < max && list.length < R.size ? '' : 'disabled'} aria-label="${esc(cd.name)} 넣기">+</button></div></div>`;
+        <div class="dctl"><button class="btn sm" data-act="deckm" data-id="${id}" ${n ? '' : 'disabled'} aria-label="${esc(cd.name)} 빼기">−</button><b>${n}/${max}</b><button class="btn sm" data-act="deckp" data-id="${id}" ${n < max && list.length < R.drawSize ? '' : 'disabled'} aria-label="${esc(cd.name)} 넣기">+</button></div></div>`;
     };
     return `<div class="overlay"><div class="modal deckmodal" data-m="deck"><h2>덱 편집</h2>
       <div class="decktabs">${Object.entries(HEROES).map(([id, x]) => `<button class="btn sm${id === h ? ' pri' : ''}" data-act="deckhero" data-h="${id}">${esc(x.name)}</button>`).join('')}</div>
-      <p class="sub">덱은 ${R.size}장. 같은 주문은 ${R.spellMax}장, 같은 기물은 ${R.unitMax}장, 영웅 전용 카드는 ${R.heroMax}장까지 넣습니다. 바꾸면 바로 저장되고, 규칙에 안 맞는 덱은 추천 덱으로 플레이됩니다.</p>
-      <div class="deckstat ${err ? 'bad' : 'ok'}"><b>${list.length}/${R.size}장</b> ${err ? esc(err) : '규칙에 맞는 덱입니다'}</div>
+      <p class="sub">덱은 왕 1기 포함 ${R.size}장. 왕은 시작 보드에 놓입니다. 같은 주문은 ${R.spellMax}장, 같은 기물은 ${R.unitMax}장, 영웅 전용 카드는 ${R.heroMax}장까지 넣습니다. 바꾸면 바로 저장되고, 규칙에 안 맞는 덱은 추천 덱으로 플레이됩니다.</p>
+      <div class="deckstat ${err ? 'bad' : 'ok'}"><b>${list.length + 1}/${R.size}장 (왕 포함)</b> ${err ? esc(err) : '규칙에 맞는 덱입니다'}</div>
       ${groups.map(([t, f]) => { const ids = pool.filter(f).sort(sorter); return ids.length ? `<h3>${t}</h3>` + ids.map(row).join('') : ''; }).join('')}
-      <div class="row"><button class="btn" data-act="deckreset">추천 덱으로</button><button class="btn" data-act="deckclear">모두 빼기</button><span style="flex:1"></span><button class="btn pri" data-act="deckclose">닫기</button></div></div></div>`;
+      <div class="row"><button class="btn" data-act="deckreset">추천 덱으로</button><button class="btn" data-act="deckclear">왕만 남기기</button><span style="flex:1"></span><button class="btn pri" data-act="deckclose">닫기</button></div></div></div>`;
   }
   function deckChange(fn) {
     const h = S.deckHero, list = (Array.isArray(S.decks[h]) ? S.decks[h] : HEROES[h].deck).slice();
@@ -899,17 +910,18 @@
     const c = S.st ? S.st.cfg : S.cfg;
     return `<div class="overlay"><div class="modal rules"><h2>규칙 요약</h2>
       <h3>목표</h3><ul><li>상대 왕의 체력을 0으로 만들면 승리. 양쪽 왕이 같이 죽으면 남은 왕 체력 → 남은 기물 수로 판정.</li></ul>
-      <h3>덱</h3><ul><li>덱은 ${CC.DECK_RULES.size}장. 같은 주문은 ${CC.DECK_RULES.spellMax}장, 같은 기물은 ${CC.DECK_RULES.unitMax}장, 영웅 전용 카드는 ${CC.DECK_RULES.heroMax}장까지. 중립 카드(죽창맨·벽 세우기!·가시 함정!)는 모든 영웅이 씁니다. 로비의 '덱 편집'에서 바꾸고, 규칙에 안 맞으면 추천 덱으로 플레이합니다. 온라인에서는 각자 자기 덱을 씁니다.</li></ul>
-      <h3>흐름</h3><ul><li>초기 배치: 덱에서 기물을 비용 합계 ${c.placeBudget}까지 맨 뒷열에 놓습니다. 후공은 선공 배치를 보고 놓습니다.</li>
+      <h3>덱</h3><ul><li>덱은 왕 1기 포함 ${CC.DECK_RULES.size}장. 왕은 시작 보드에 놓습니다. 같은 주문은 ${CC.DECK_RULES.spellMax}장, 같은 기물은 ${CC.DECK_RULES.unitMax}장, 영웅 전용 카드는 ${CC.DECK_RULES.heroMax}장까지. 중립 카드(죽창맨·벽 세우기!·가시 함정!)는 모든 영웅이 씁니다. 로비의 '덱 편집'에서 바꾸고, 규칙에 안 맞으면 추천 덱으로 플레이합니다. 온라인에서는 각자 자기 덱을 씁니다.</li></ul>
+      <h3>흐름</h3><ul><li>초기 배치: 선공은 덱의 기물을 뒤 1줄에 놓습니다. 후공은 선공의 배치를 본 뒤 뒤 2줄에 놓습니다. 양쪽의 배치 비용 상한은 각각 ${c.placeBudget}입니다. 초기 배치에서는 선언이 발동하지 않고 숙련이 오르지 않습니다.</li>
         <li>시작 손패 ${c.handStart}장, 멀리건 ${c.mulligan}회.</li>
         <li>행동권은 1턴 1, 2턴 2, 3턴부터 3. 받은 기본 행동권만큼 카드를 뽑습니다(손패 상한 ${c.handMax}장, 넘치면 덱 맨 아래로).</li>
         <li>턴을 마치면 <b>턴을 마친 쪽 기물만</b> 자동 행동합니다.</li></ul>
       <h3>행동권으로 하는 일</h3><ul><li>카드 사용: 기물은 내 진영(뒤 3줄) 빈 칸에, 주문은 대상에. 쓴 카드는 덱 맨 아래로 돌아갑니다(소멸 제외).</li>
         <li>행동(${c.actionCost}): 내 기물 하나를 직접 이동·공격. 같은 기물은 한 턴에 한 번. 왕은 이것으로만 1칸 움직입니다.</li>
-        <li>강화(${c.upgradeCost}): 내 기물의 공격력·체력 +1, 또는 사거리를 한 방향으로 +1.</li>
+        <li>강화(${c.upgradeCost})는 턴당 1회. 내 기물(왕 포함)의 공격력과 최대 체력이 각각 +1 오르고, 같은 카드를 다시 내도 유지됩니다. 숙련된 강화!를 쓰면 방향별 사거리 강화도 선택할 수 있습니다.</li>
         <li>투자: 이번 턴 행동권 n을 넘기면 다음 턴 n+1을 더 받습니다. 보유 상한 ${c.apCap}.</li></ul>
       <h3>자동 행동 (임시 규칙)</h3><ul><li>순서: 상대 진영에 가까운 기물부터, 같은 줄이면 왼쪽부터.</li>
         <li>사거리 안에 적이 있으면 공격. 없으면 상대 왕과의 거리가 가장 줄어드는 칸으로 이동(동점 12시 → 2시 → 10시)하고, 이동 중 적이 사거리에 들어오면 멈춰서 공격합니다.</li>
+        <li>왕도 자기 턴 종료에 행동권 없이 사거리 안의 적을 공격합니다. 왕의 이동에는 행동권을 씁니다.</li>
         <li>대상: 사거리 안의 왕 → 체력이 가장 낮은 적 → 가장 가까운 적 → 왼쪽.</li>
         <li>기물은 다른 기물을 통과하지 못합니다. 막히면 그 자리에 섭니다.</li></ul>
       <h3>맵</h3><ul><li>클래식 보드는 9열, 좌우가 둥근 69칸입니다. 나무 ${c.treeCount}그루가 양 진영 최전방 두 줄에 판마다 무작위로, 점대칭으로 심어집니다. 나무는 지나가거나 기물을 놓을 수 없지만, 사거리 공격은 막지 않습니다. 밀려난 기물과 수레바퀴도 나무에서 멈춥니다.</li>
@@ -925,7 +937,7 @@
         <li>살 주고 뼈 치기!는 왕도 노릴 수 있습니다.</li>
         <li>슝슝 전령: 놓은 뒤 아군 기물 하나를 골라 그 기물의 턴 종료 행동(이동·공격)을 바로 한 번 시킵니다. 고를 기물이 없으면 건너뜁니다.</li>
         <li>삐딱 비숍은 2시·10시로 지그재그 전진합니다. 스르륵 유령은 기물을 뛰어넘어 이동합니다.</li>
-        <li>철통 근위병은 왕을 노린 '공격'만 대신 받고(주문·폭발 제외), 방패봇은 인접 아군 로봇이 받는 모든 피해를 대신 받습니다.</li>
+        <li>철통 근위병은 왕을 노린 '공격'만 대신 받고(주문·폭발 제외), 방패봇은 왕을 제외한 인접 아군 로봇이 받는 모든 피해를 대신 받습니다.</li>
         <li>파이어볼·회오리는 보드의 아무 칸이나 중심으로 고릅니다(한 번 누르면 범위 표시, 같은 칸을 다시 누르면 사용).</li>
         <li>죽창맨은 12시 방향 일직선 두 칸만 공격합니다(12시 사거리 강화만 적용).</li>
         <li>벽 세우기!: 서로 붙은 빈 칸 두 곳 어디든. 벽은 내 토큰이라 토큰 상한에 포함되고, 상대가 공격해 부술 수 있습니다. 스르륵 유령도 벽은 넘지 못합니다.</li>
@@ -1131,7 +1143,12 @@
       case 'cancel': clearPending(); S.msg = ''; S.msgErr = false; render(); break;
       case 'manual': if (S.sel != null) { S.pending = { k: 'manual', pid: S.sel, to: null }; S.msg = ''; render(); } break;
       case 'manualgo': if (S.pending && S.pending.to) dispatch({ t: 'manual', pid: S.pending.pid, to: { c: S.pending.to.c, d: S.pending.to.d } }); break;
-      case 'upgrade': if (S.sel != null) { S.pending = { k: 'upgrade', pid: S.sel, stat: null }; S.msg = ''; render(); } break;
+      case 'upgrade':
+        if (S.sel == null) break;
+        if (st.players[actingSide()].masterN > 0) {
+          S.pending = { k: 'upgrade', pid: S.sel, stat: null }; S.msg = ''; render();
+        } else dispatch({ t: 'upgrade', pid: S.sel });
+        break;
       case 'upg':
         if (b.dataset.s === 'rng') { S.pending.stat = 'rng'; render(); }
         else dispatch({ t: 'upgrade', pid: S.pending.pid, stat: b.dataset.s });

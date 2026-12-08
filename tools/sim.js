@@ -16,6 +16,7 @@ let rounds = 0, errors = 0, games = 0, maxTurns = 0;
 const cardWins = {};
 
 for (const a of heroes) for (const b of heroes) {
+  if (a === b) continue;
   const k = a + ' vs ' + b;
   res[k] = { A: 0, B: 0, draw: 0 };
   for (let i = 0; i < N; i++) {
@@ -45,7 +46,6 @@ const heroWin = {};
 for (const h of heroes) heroWin[h] = { w: 0, t: 0 };
 for (const [k, v] of Object.entries(res)) {
   const [a, , b] = k.split(' ');
-  if (a === b) continue;
   heroWin[a].w += v.A; heroWin[a].t += v.A + v.B + v.draw;
   heroWin[b].w += v.B; heroWin[b].t += v.A + v.B + v.draw;
 }
