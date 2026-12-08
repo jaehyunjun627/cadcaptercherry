@@ -110,7 +110,7 @@ details.cfg summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;
 .card .st{display:flex;gap:3px;font-size:11.5px;font-weight:700;flex-wrap:wrap}
 .card .st span{background:#241a2b;color:#fff;border-radius:6px;padding:1px 4px;white-space:nowrap}
 .card .tx{font-size:12.5px;line-height:1.35;color:#3d3342}
-.card .hero{position:absolute;top:6px;right:8px;font-size:11px;color:#9a6a12;font-weight:700}
+.card .hero{color:#9a6a12;font-weight:700}
 .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .ap{display:flex;gap:5px;align-items:center;margin-right:6px}
 .ap i{width:18px;height:18px;border-radius:50%;border:2px solid var(--gold);display:inline-block}

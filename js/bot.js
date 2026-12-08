@@ -36,7 +36,7 @@
     // 1) 왕 대피: 축소 예정 칸이거나 다음에 사라질 바깥 고리면 안쪽으로
     if (myKing && !myKing.manual && ap >= cfg.actionCost) {
       const danger = st.marked[CC.key(myKing.c, myKing.d)];
-      const nextRing = 5 - Math.max(0, st.round + 1 - cfg.shrinkStart);
+      const nextRing = CC.MAXRING - Math.max(0, st.round + 1 - cfg.shrinkStart);
       if (danger || (st.round + 2 >= cfg.shrinkStart && CC.ring(myKing.c, myKing.d) >= nextRing)) {
         const opts = CC.reachable(st, myKing).filter(x => !st.marked[CC.key(x.c, x.d)])
           .sort((a, b) => CC.ring(a.c, a.d) - CC.ring(b.c, b.d));

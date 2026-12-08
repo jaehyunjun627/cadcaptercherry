@@ -24,6 +24,7 @@
     linkbotFuture: true,   // 링크봇 강화가 나중에 내는 로봇에도 적용되는지
     masterUpCost: 1,       // 숙련된 강화! 비용(미정 → 1)
     mergeMult: 1.5,        // 합체 프로토콜: 공·체 = 셋의 합 × 이 값(올림)
+    trees: true,           // 클래식 보드 중앙 나무 2그루
     timer: true,
     secPerAp: 20,          // 확정: 기본 행동권 1개당 20초
   };
@@ -66,14 +67,14 @@
     mergebot: { name: '합체봇', short: '합', race: 'robot', type: 'unit', cost: 0, atk: 0, hp: 0, rng: 3, mv: 1, token: true, nodeck: true, text: '합체 프로토콜로 만들어진 로봇' },
 
     // ── 언데드 ──
-    skeleton: { name: '덜그럭 해골', short: '해', race: 'undead', type: 'unit', cost: 1, atk: 2, hp: 1, rng: 1, mv: 1, abil: ['deathSkull'], text: '유언: 적 왕 한 칸 뒤에 꼬마 해골을 소환한다' },
-    summoner: { name: '숙련된 해골 소환사', short: '소', race: 'undead', type: 'unit', cost: 1, atk: 2, hp: 1, rng: 2, mv: 1, mastery: true, deploy: 'summonN', text: '선언: 인접한 칸에 꼬마 해골을 N마리 소환한다' },
-    ghoul:    { name: '꼬르륵 구울', short: '구', race: 'undead', type: 'unit', cost: 2, atk: 3, hp: 6, rng: 1, mv: 1, abil: ['mourn'], text: '추모: 아군이 죽을 때마다 공격력 +1' },
-    bomb:     { name: '폭폭 해골폭탄', short: '폭', race: 'undead', type: 'unit', cost: 1, atk: 1, hp: 2, rng: 1, mv: 1, abil: ['deathBomb'], text: '유언: 반경 2칸 안의 적 모두에게 1 피해' },
+    skeleton: { name: '덜그럭 해골', short: '해', race: 'undead', type: 'unit', cost: 1, atk: 2, hp: 2, rng: 1, mv: 1, abil: ['deathSkull'], text: '유언: 적 왕 한 칸 뒤에 꼬마 해골을 소환한다' },
+    summoner: { name: '숙련된 해골 소환사', short: '소', race: 'undead', type: 'unit', cost: 1, atk: 2, hp: 2, rng: 2, mv: 1, mastery: true, deploy: 'summonN', text: '선언: 인접한 칸에 꼬마 해골을 N마리 소환한다' },
+    ghoul:    { name: '꼬르륵 구울', short: '구', race: 'undead', type: 'unit', cost: 2, atk: 3, hp: 7, rng: 1, mv: 1, abil: ['mourn'], text: '추모: 아군이 죽을 때마다 공격력 +1' },
+    bomb:     { name: '폭폭 해골폭탄', short: '폭', race: 'undead', type: 'unit', cost: 1, atk: 1, hp: 3, rng: 1, mv: 1, abil: ['deathBomb'], text: '유언: 반경 2칸 안의 적 모두에게 1 피해' },
     minisk:   { name: '꼬마 해골', short: '꼬', race: 'undead', type: 'unit', cost: 0, atk: 1, hp: 1, rng: 1, mv: 1, token: true, nodeck: true, text: '토큰. 덱에 들어가지 않는다' },
-    giant:    { name: '왕뼈 거인', short: '거', race: 'undead', type: 'unit', cost: 2, atk: 3, hp: 5, rng: 1, mv: 1, abil: ['giant'], text: '이번 게임에서 죽은 꼬마 해골 하나당 공격력 +1, 체력 +1' },
-    harvest:  { name: '영혼 수확', type: 'spell', cost: 1, target: 'ownNonKing', hero: true, text: '아군 기물 하나를 파괴하고 왕의 공격력·체력·사거리 +1' },
-    wheel:    { name: '해골 수레바퀴', type: 'spell', cost: 3, target: 'dir', hero: true, text: '죽은 아군 언데드 수만큼의 피해로 왕에게서 일직선으로 굴린다. 적에게 닿을 때마다 준 피해만큼 줄어든다' },
+    giant:    { name: '왕뼈 거인', short: '거', race: 'undead', type: 'unit', cost: 2, atk: 3, hp: 6, rng: 1, mv: 1, abil: ['giant'], text: '이번 게임에서 죽은 꼬마 해골 하나당 공격력 +1, 체력 +1' },
+    harvest:  { name: '영혼 수확', type: 'spell', cost: 1, target: 'ownNonKing', hero: true, text: '아군 기물 하나를 파괴하고 왕의 공격력·체력·사거리 +1, 카드 1장을 뽑는다' },
+    wheel:    { name: '해골 수레바퀴', type: 'spell', cost: 2, target: 'dir', hero: true, text: '죽은 아군 언데드 수만큼의 피해로 왕에게서 일직선으로 굴린다. 적에게 닿을 때마다 준 피해만큼 줄어든다' },
 
     // ── 범용 주문 ──
     gust:  { name: '휘잉 돌풍!', type: 'spell', cost: 1, target: 'enemyUnitDir', text: '적 기물(왕 제외)을 원하는 방향으로 3칸 민다. 막히면 멈춘다' },

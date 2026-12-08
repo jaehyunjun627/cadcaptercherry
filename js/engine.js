@@ -3,7 +3,7 @@
  * 로블록스 이식 시 이 파일을 Luau ModuleScript로 1:1 옮기는 것을 전제로 짰다.
  *
  * 좌표: 위아래가 평평한(flat-top) 육각, '이중 높이(doubled height)' 좌표 (c, d).
- *   c = 열 0..6, d = 짝수 열은 0..14 짝수, 홀수 열은 1..13 홀수. 총 53칸, 중심 (3,7).
+ *   c = 열 0..6, d는 열의 홀짝과 같은 수. 열마다 범위는 COL_RANGE(좌우가 둥근 45칸), 중심 (3,7).
  *   A 진영은 아래(d 큼), B 진영은 위(d 작음). 방향은 진영 기준, 12시 = 상대 쪽.
  */
 (function (root) {
@@ -19,19 +19,25 @@
 
   const other = s => (s === 'A' ? 'B' : 'A');
   const key = (c, d) => c + ',' + d;
+  // 클래식 보드: 좌우 바깥 열의 위아래를 잘라 타원형으로 만든 45칸. 열마다 d 범위.
+  const COL_RANGE = [[4, 10], [1, 13], [0, 14], [1, 13], [0, 14], [1, 13], [4, 10]];
+  // 나무(장애물): 중앙 대각선 두 칸. 회전 대칭이라 양 진영 조건이 같다.
+  const TREES = [{ c: 2, d: 6 }, { c: 4, d: 8 }];
   function inGrid(c, d) {
-    if (c < 0 || c >= COLS) return false;
-    if (c % 2 === 0) return d >= 0 && d <= 14 && d % 2 === 0;
-    return d >= 1 && d <= 13 && (d % 2 === 1);
+    if (c < 0 || c >= COLS || d % 2 !== c % 2) return false;
+    const [lo, hi] = COL_RANGE[c];
+    return d >= lo && d <= hi;
   }
   const ALL_CELLS = [];
   for (let c = 0; c < COLS; c++) for (let d = 0; d <= 14; d++) if (inGrid(c, d)) ALL_CELLS.push({ c, d });
 
-  const valid = (st, c, d) => inGrid(c, d) && !st.removed[key(c, d)];
+  // 기물이 설 수 있는 칸: 보드 안, 축소되지 않음, 나무 아님
+  const valid = (st, c, d) => inGrid(c, d) && !st.removed[key(c, d)] && !(st.trees && st.trees[key(c, d)]);
   const dirVec = (side, i) => { const v = DIRV[i]; return side === 'A' ? v : [-v[0], -v[1]]; };
   function hexDist(a, b) { const dc = Math.abs(a.c - b.c), dd = Math.abs(a.d - b.d); return dc + Math.max(0, (dd - dc) / 2); }
   const depth = (side, d) => (side === 'A' ? Math.floor((14 - d) / 2) : Math.floor(d / 2));
   const ring = (c, d) => hexDist({ c, d }, CENTER);
+  const MAXRING = Math.max(...ALL_CELLS.map(x => ring(x.c, x.d)));
 
   // 대상이 놓인 방향 구역(0~5). 정확히 두 방향 사이면 둘 다 돌려준다.
   function sectors(side, from, to) {
@@ -186,7 +192,7 @@
     const seed = (opt.seed >>> 0) || ((Date.now() ^ (Math.random() * 1e9)) >>> 0) || 1;
     const st = {
       v: 1, cfg, seed, rng: seed, seq: 0, phase: 'place', round: 1, first: 'A', active: 'A', turnSide: null,
-      pieces: [], nextId: 1, removed: {}, marked: {}, log: [], lastEvents: [], lastSide: null,
+      pieces: [], nextId: 1, removed: {}, marked: {}, trees: {}, log: [], lastEvents: [], lastSide: null,
       winner: null, reason: '', miniDeaths: 0, kingDead: {}, kingHpAt: {}, turnSecs: 0,
       stats: { played: { A: {}, B: {} }, upgrades: { A: 0, B: 0 }, invests: { A: 0, B: 0 }, manuals: { A: 0, B: 0 }, turns: 0 },
       players: {},
@@ -207,7 +213,8 @@
         king: true, race: hero.race === 'chess' ? 'chess' : null, atk: cfg.kingAtk, hp: cfg.kingHp, rng: cfg.kingRng, mv: 0,
       });
     }
-    if (cfg.shrinkStart <= 1) markRing(st, 5);
+    if (cfg.trees) for (const t of TREES) st.trees[key(t.c, t.d)] = true;
+    if (cfg.shrinkStart <= 1) markRing(st, MAXRING);
     log(st, `게임 시작 — 선공: ${sideName(st, st.first)}. 초기 배치를 시작합니다.`);
     return st;
   }
@@ -253,7 +260,7 @@
         resolveDeaths(st, ev);
       }
     }
-    if (r + 1 >= cfg.shrinkStart) markRing(st, 5 - (r + 1 - cfg.shrinkStart));
+    if (r + 1 >= cfg.shrinkStart) markRing(st, MAXRING - (r + 1 - cfg.shrinkStart));
     if (r >= cfg.suddenStart) {
       const dmg = cfg.suddenDmg + (r - cfg.suddenStart) * cfg.suddenInc;
       for (const s of ['A', 'B']) { const k = kingOf(st, s); if (k) { dealDamage(st, k, dmg); ev.push({ k: 'sudden', tid: k.id, at: { c: k.c, d: k.d }, dmg }); } }
@@ -566,6 +573,7 @@
           kill(st, tgt, ev, 'harvest');
           const k = kingOf(st, side);
           if (k) { k.atk++; k.hp++; k.rng++; log(st, '왕의 공격력·체력·사거리 +1'); }
+          draw(st, side, 1);
           break;
         }
         case 'wheel': {
@@ -693,7 +701,7 @@
   }
 
   const ENGINE = {
-    CARDS, HEROES, DEFAULT_CFG, DIR_NAMES, DIRV, ALL_CELLS, CENTER,
+    CARDS, HEROES, DEFAULT_CFG, DIR_NAMES, DIRV, ALL_CELLS, CENTER, MAXRING, TREES,
     other, key, inGrid, valid, dirVec, hexDist, depth, ring, sectors,
     newGame, apply, check, preview, eff, inRange, enemiesInRange, reachable, attackablesFrom,
     targetsFor, unitCells, cardCost, pieceAt, pieceById, kingOf, nameOf, heroName, sideName, clone, linkCount, manualMoveRange,

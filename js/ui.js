@@ -238,6 +238,17 @@
     if (p.manual) s += `<circle cx="${(x + 0.5).toFixed(2)}" cy="${(y - 0.46).toFixed(2)}" r="0.12" fill="#8a8a8a" stroke="#fff" stroke-width="0.03"/>`;
     return s + '</g>';
   }
+  // 나무: 풀밭 칸 위의 나무. 기물이 설 수 없다.
+  function treeSvg(x, y, marked) {
+    const f = n => n.toFixed(2);
+    return `<g pointer-events="none"><polygon points="${hexPts(x, y, 0.97)}" fill="${marked ? 'url(#hatch)' : '#b9d68f'}" stroke="#8fae66" stroke-width="0.04"/>` +
+      `<ellipse cx="${f(x + 0.05)}" cy="${f(y + 0.5)}" rx="0.55" ry="0.16" fill="#2c3d1c" opacity="0.35"/>` +
+      `<rect x="${f(x - 0.09)}" y="${f(y + 0.05)}" width="0.18" height="0.45" rx="0.05" fill="#7a5132"/>` +
+      `<circle cx="${f(x - 0.24)}" cy="${f(y - 0.08)}" r="0.32" fill="#3f8a3a"/>` +
+      `<circle cx="${f(x + 0.25)}" cy="${f(y - 0.06)}" r="0.3" fill="#357a33"/>` +
+      `<circle cx="${f(x)}" cy="${f(y - 0.36)}" r="0.36" fill="#4c9c43"/>` +
+      `<circle cx="${f(x - 0.1)}" cy="${f(y - 0.48)}" r="0.14" fill="#8fd07a" opacity="0.7"/></g>`;
+  }
   function boardSvg(st, view, opt) {
     opt = opt || {};
     const P = projector(view);
@@ -250,6 +261,7 @@
     for (const x of CC.ALL_CELLS) {
       const [px, py] = P(x.c, x.d), k = CC.key(x.c, x.d);
       if (st.removed[k]) { s += `<polygon points="${hexPts(px, py, 0.97)}" fill="#1a1220" stroke="#4a3a55" stroke-width="0.03" stroke-dasharray="0.1 0.1"/>`; continue; }
+      if (st.trees && st.trees[k]) { s += treeSvg(px, py, st.marked[k]); continue; }
       const z = CC.depth('A', x.d) <= 2 ? 'zA' : CC.depth('B', x.d) <= 2 ? 'zB' : '';
       s += `<polygon class="cell ${z}${st.marked[k] ? ' marked' : ''}" points="${hexPts(px, py, 0.97)}" data-c="${x.c}" data-d="${x.d}"/>`;
       if (hl.range && hl.range.has(k)) s += `<polygon class="hl" style="fill:#e5484d;opacity:.2" points="${hexPts(px, py, 0.9)}"/>`;
@@ -364,7 +376,8 @@
       `<label>${lab}<input type="number" data-cfg="${k}" min="${mn}" max="${mx}" step="${step || 1}" value="${S.cfg[k]}"></label>`).join('') +
       `<label>턴 타이머<input type="checkbox" data-cfgb="timer" ${S.cfg.timer ? 'checked' : ''}></label>
        <label>링크봇 강화가 나중 로봇에도 적용<input type="checkbox" data-cfgb="linkbotFuture" ${S.cfg.linkbotFuture ? 'checked' : ''}></label>
-       <label>같은 기물은 한 턴에 '행동' 1번<input type="checkbox" data-cfgb="manualOncePerPiece" ${S.cfg.manualOncePerPiece ? 'checked' : ''}></label>`;
+       <label>같은 기물은 한 턴에 '행동' 1번<input type="checkbox" data-cfgb="manualOncePerPiece" ${S.cfg.manualOncePerPiece ? 'checked' : ''}></label>
+       <label>중앙 나무 2그루<input type="checkbox" data-cfgb="trees" ${S.cfg.trees ? 'checked' : ''}></label>`;
     app.innerHTML = `<div class="lobby">
       <div class="hero-band">
         <div><h1>카드체스</h1>
@@ -435,9 +448,9 @@
     const N = (pl.mastery[card.uid] || 0) + 1;
     const on = opt.on ? ' on' : '', no = opt.dim ? ' no' : '', mull = opt.mull ? ' mull' : '';
     return `<button class="card${on}${no}${mull}" data-act="${opt.act || 'card'}" data-uid="${esc(card.uid)}">
-      <span class="cost">${cost}</span>${cd.hero ? '<span class="hero">영웅</span>' : ''}
+      <span class="cost">${cost}</span>
       <span class="nm">${esc(cd.name)}</span>
-      <span class="tp">${cd.type === 'unit' ? RACE_KO[cd.race] + ' 기물' : '주문'}${cd.mastery ? ' · 다음 N=' + N : ''}</span>
+      <span class="tp">${cd.type === 'unit' ? RACE_KO[cd.race] + ' 기물' : '주문'}${cd.hero ? ' · <b class="hero">영웅 전용</b>' : ''}${cd.mastery ? ' · 다음 N=' + N : ''}</span>
       ${cd.type === 'unit' ? `<span class="st"><span>공 ${cd.atk}</span><span>체 ${cd.hp}</span><span>사 ${cd.rng}</span><span>이 ${cd.mv}</span></span>` : ''}
       <span class="tx">${esc(cd.text)}</span></button>`;
   }
@@ -583,13 +596,13 @@
         <li>사거리 안에 적이 있으면 공격. 없으면 상대 왕과의 거리가 가장 줄어드는 칸으로 이동(동점 12시 → 2시 → 10시)하고, 이동 중 적이 사거리에 들어오면 멈춰서 공격합니다.</li>
         <li>대상: 사거리 안의 왕 → 체력이 가장 낮은 적 → 가장 가까운 적 → 왼쪽.</li>
         <li>기물은 다른 기물을 통과하지 못합니다. 막히면 그 자리에 섭니다.</li></ul>
-      <h3>맵</h3><ul><li>${c.shrinkStart}라운드가 끝날 때부터 매 라운드 바깥 고리가 사라집니다. 사라질 칸은 1라운드 전에 빗금으로 표시되고, 그 칸의 기물은 왕을 포함해 파괴됩니다.</li>
+      <h3>맵</h3><ul><li>클래식 보드는 좌우가 둥근 45칸입니다. 가운데 나무 2그루는 지나가거나 기물을 놓을 수 없지만, 사거리 공격은 막지 않습니다. 밀려난 기물과 수레바퀴도 나무에서 멈춥니다.</li><li>${c.shrinkStart}라운드가 끝날 때부터 매 라운드 바깥 고리가 사라집니다. 사라질 칸은 1라운드 전에 빗금으로 표시되고, 그 칸의 기물은 왕을 포함해 파괴됩니다.</li>
         <li>${c.suddenStart}라운드가 끝날 때부터 양쪽 왕이 매 라운드 ${c.suddenDmg}, ${c.suddenDmg + c.suddenInc}, … 피해를 받습니다.</li></ul>
       <h3>이번 MVP에서 정한 해석</h3><ul><li>체스 연결 보너스는 <b>바로 옆에 붙은</b> 아군 체스 기물 수만큼 적용. 체스 킹의 왕도 체스 기물로 칩니다. 연결이 끊겨 체력이 0 이하가 되면 죽습니다.</li>
         <li>링크봇 강화는 ${c.linkbotFuture ? '나중에 내는 로봇에도' : '그 순간 필드의 로봇에만'} 적용됩니다.</li>
-        <li>숙련 N은 카드마다 저장되고 처음 1, 쓸 때마다 +1. 영혼 수확은 왕의 공격력·체력·사거리 +1(이동 제외).</li>
+        <li>숙련 N은 카드마다 저장되고 처음 1, 쓸 때마다 +1. 영혼 수확은 왕의 공격력·체력·사거리 +1(이동 제외)과 카드 1장 드로우.</li>
         <li>해골 수레바퀴는 원하는 방향으로 굴리고, 아군은 통과, 맵 끝이나 사라진 칸에서 멈춥니다.</li>
-        <li>휘잉 돌풍!은 기물·맵 끝·사라진 칸에 막히면 멈춥니다. 꼬마 해골 소환 칸이 막히면 적 왕 주변 빈칸, 그것도 없으면 소환되지 않습니다.</li>
+        <li>휘잉 돌풍!은 기물·나무·맵 끝·사라진 칸에 막히면 멈춥니다. 꼬마 해골 소환 칸이 막히면 적 왕 주변 빈칸, 그것도 없으면 소환되지 않습니다.</li>
         <li>살 주고 뼈 치기!는 왕도 노릴 수 있습니다.</li></ul>
       <div class="row"><button class="btn pri" data-act="closemodal">닫기</button></div></div></div>`;
   }
