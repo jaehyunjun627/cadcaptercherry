@@ -1,0 +1,146 @@
+/* 카드체스 MVP — 간단한 휴리스틱 봇
+ * 혼자 연습하기, 그리고 tools/sim.js의 자동 대전(밸런스 점검)에 쓴다.
+ * 강한 AI가 아니라 '규칙대로 무난하게 두는 상대'가 목표다. */
+(function (root) {
+  'use strict';
+  const CC = (typeof module !== 'undefined' && module.exports) ? require('./engine.js') : root.CC;
+  const { CARDS } = CC;
+
+  function pick(arr, st) { return arr.length ? arr[Math.floor(Math.random() * arr.length)] : null; }
+
+  // 지금 상태에서 봇이 둘 다음 액션 하나를 돌려준다.
+  function nextAction(st, side) {
+    const pl = st.players[side], en = CC.other(side), cfg = st.cfg;
+    if (st.phase === 'place') {
+      const left = cfg.placeBudget - pl.placeSpent;
+      const cands = pl.deck.filter(x => CARDS[x.id].type === 'unit' && CARDS[x.id].cost <= left && !CARDS[x.id].hero);
+      const cells = CC.unitCells(st, side, true).sort((a, b) => Math.abs(a.c - 3) - Math.abs(b.c - 3));
+      if (cands.length && cells.length) {
+        const c = cands[Math.floor(Math.random() * cands.length)];
+        const cell = cells[Math.min(cells.length - 1, Math.floor(Math.random() * 3))];
+        return { t: 'place', uid: c.uid, c: cell.c, d: cell.d };
+      }
+      return { t: 'placeDone' };
+    }
+    if (st.phase === 'mulligan') {
+      return { t: 'mulligan', idxs: pl.hand.map((x, i) => (CC.cardCost(st, CARDS[x.id]) >= 3 ? i : -1)).filter(i => i >= 0) };
+    }
+    if (st.phase !== 'play' || st.active !== side) return null;
+
+    const own = st.pieces.filter(p => p.side === side), foes = st.pieces.filter(p => p.side === en);
+    const myKing = CC.kingOf(st, side), enKing = CC.kingOf(st, en);
+    const ap = pl.ap;
+    const hand = pl.hand.map(x => ({ ...x, cd: CARDS[x.id], cost: CC.cardCost(st, CARDS[x.id]) }));
+    const has = id => hand.find(h => h.id === id && h.cost <= ap);
+
+    // 1) 왕 대피: 축소 예정 칸이거나 다음에 사라질 바깥 고리면 안쪽으로
+    if (myKing && !myKing.manual && ap >= cfg.actionCost) {
+      const danger = st.marked[CC.key(myKing.c, myKing.d)];
+      const nextRing = 5 - Math.max(0, st.round + 1 - cfg.shrinkStart);
+      if (danger || (st.round + 2 >= cfg.shrinkStart && CC.ring(myKing.c, myKing.d) >= nextRing)) {
+        const opts = CC.reachable(st, myKing).filter(x => !st.marked[CC.key(x.c, x.d)])
+          .sort((a, b) => CC.ring(a.c, a.d) - CC.ring(b.c, b.d));
+        if (opts.length && CC.ring(opts[0].c, opts[0].d) < CC.ring(myKing.c, myKing.d)) return { t: 'manual', pid: myKing.id, to: { c: opts[0].c, d: opts[0].d } };
+      }
+    }
+    // 2) 마무리: 살 주고 뼈 치기!로 적 왕 처치
+    const bone = has('bone');
+    if (bone && enKing && CC.eff(st, enKing).hp <= 3) {
+      const ex = hand.find(h => h.uid !== bone.uid);
+      return { t: 'play', uid: bone.uid, pid: enKing.id, ex: ex && ex.uid };
+    }
+    // 3) 직접 행동으로 적 왕을 칠 수 있으면 친다
+    if (enKing && ap >= cfg.actionCost) {
+      for (const p of own) {
+        if (p.manual || p.abil.includes('noAct') || p.king) continue;
+        if (CC.attackablesFrom(st, p, { c: p.c, d: p.d, n: 0 }).includes(enKing.id) && CC.eff(st, p).atk >= 2) return { t: 'manual', pid: p.id, tid: enKing.id };
+      }
+    }
+    // 4) 주문
+    const quake = has('quake');
+    if (quake) {
+      const killE = foes.filter(p => !p.king && CC.eff(st, p).hp <= 1).length, killO = own.filter(p => !p.king && CC.eff(st, p).hp <= 1).length;
+      if (killE - killO >= 2) return { t: 'play', uid: quake.uid };
+    }
+    const mu = has('masterup');
+    if (mu && pl.masterN === 0) return { t: 'play', uid: mu.uid };
+    const wheel = has('wheel');
+    if (wheel && myKing && pl.undeadDeaths >= 3) {
+      let best = -1, bestDmg = 0;
+      for (let dir = 0; dir < 6; dir++) {
+        const r = CC.check(st, side, { t: 'play', uid: wheel.uid, dir });
+        if (!r.ok) continue;
+        const dmg = r.ev.filter(e => e.fx === 'wheel').reduce((s, e) => s + e.dmg, 0);
+        if (dmg > bestDmg) { bestDmg = dmg; best = dir; }
+      }
+      if (best >= 0 && bestDmg >= 3) return { t: 'play', uid: wheel.uid, dir: best };
+    }
+    const harvest = has('harvest');
+    if (harvest) {
+      const tok = own.find(p => p.token && !p.king);
+      if (tok) return { t: 'play', uid: harvest.uid, pid: tok.id };
+    }
+    const merge = has('merge');
+    if (merge) {
+      const robots = own.filter(p => p.race === 'robot' && !p.king);
+      for (const a of robots) {
+        const nb = robots.filter(b => b !== a && CC.hexDist(a, b) === 1);
+        if (nb.length >= 2) return { t: 'play', uid: merge.uid, pids: [a.id, nb[0].id, nb[1].id] };
+      }
+    }
+    const gust = has('gust');
+    if (gust && myKing) {
+      const threat = foes.filter(p => !p.king && CC.hexDist(p, myKing) <= 2).sort((a, b) => CC.eff(st, b).atk - CC.eff(st, a).atk)[0];
+      if (threat) return { t: 'play', uid: gust.uid, pid: threat.id, dir: 0 };
+    }
+    if (bone) {
+      const t = foes.filter(p => !p.king && CC.eff(st, p).hp <= 3).sort((a, b) => CC.eff(st, b).atk - CC.eff(st, a).atk)[0];
+      const ex = hand.filter(h => h.uid !== bone.uid).sort((a, b) => a.cost - b.cost)[0];
+      if (t && CC.eff(st, t).atk >= 3) return { t: 'play', uid: bone.uid, pid: t.id, ex: ex && ex.uid };
+    }
+    // 5) 기물: 비싼 것부터, 적 왕에 가까운 칸
+    const units = hand.filter(h => h.cd.type === 'unit' && h.cost <= ap).sort((a, b) => b.cost - a.cost);
+    if (units.length && enKing) {
+      const cells = CC.unitCells(st, side);
+      if (cells.length) {
+        const u = units[0];
+        const ranged = u.cd.rng >= 2;
+        cells.sort((a, b) => (CC.hexDist(a, enKing) - CC.hexDist(b, enKing)) * (ranged ? -0.5 : 1) || (Math.random() - 0.5));
+        const cell = cells[0];
+        return { t: 'play', uid: u.uid, c: cell.c, d: cell.d };
+      }
+    }
+    // 6) 남은 행동권: 비싼 카드가 손에 있으면 투자, 아니면 강화
+    if (ap > 0) {
+      const expensive = hand.some(h => h.cost > ap && h.cost <= cfg.apCap);
+      if (expensive && pl.invested === 0) return { t: 'invest', n: ap };
+      if (ap >= cfg.upgradeCost && cfg.upgradeCost > 0) {
+        const cand = own.filter(p => !p.king && !p.abil.includes('noAct'));
+        const link = cand.find(p => p.abil.includes('linkShare'));
+        const tgt = link || (enKing && cand.sort((a, b) => CC.hexDist(a, enKing) - CC.hexDist(b, enKing))[0]) || (myKing);
+        if (tgt) return { t: 'upgrade', pid: tgt.id, stat: Math.random() < 0.6 ? 'atk' : 'hp' };
+      }
+    }
+    return { t: 'end' };
+  }
+
+  // 봇 턴 전체를 진행(시뮬레이션용). 무한 루프 방지로 액션 수를 제한한다.
+  function playTurn(st, side) {
+    for (let i = 0; i < 25; i++) {
+      if (st.phase === 'over' || st.active !== side) return;
+      const a = nextAction(st, side) || { t: 'end' };
+      const r = CC.apply(st, side, a);
+      if (!r.ok) {
+        const fallback = st.phase === 'place' ? { t: 'placeDone' } : st.phase === 'mulligan' ? { t: 'mulligan', idxs: [] } : { t: 'end' };
+        const r2 = CC.apply(st, side, fallback);
+        if (!r2.ok) throw new Error('bot stuck: ' + r.err + ' / ' + r2.err);
+      }
+      if (a.t === 'end' || a.t === 'placeDone' || a.t === 'mulligan') { if (st.active !== side) return; }
+    }
+    if (st.active === side && st.phase === 'play') CC.apply(st, side, { t: 'end' });
+  }
+
+  const BOT = { nextAction, playTurn };
+  if (typeof module !== 'undefined' && module.exports) module.exports = BOT;
+  else root.CCBot = BOT;
+})(typeof window !== 'undefined' ? window : globalThis);
