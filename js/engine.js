@@ -107,9 +107,14 @@
     }
     if (p.abil.includes('charge')) atk += p.moved;
     if (p.abil.includes('giant')) { const n = (st.miniDeaths || 0); atk += n; hp += n; }
+    if (inSudden(st)) atk *= st.cfg.suddenAtkMult || 1;
     return { atk, maxHp: hp, hp: hp - p.dmg, rng, dir, mv, link };
   }
 
+  // 서든데스: 이 라운드부터 공격력 배수 + 턴을 마칠 때마다 그 쪽 왕 피해
+  const inSudden = st => st.phase === 'play' && st.round >= st.cfg.suddenStart;
+  const suddenDamage = st => st.cfg.suddenDmg + Math.max(0, st.round - st.cfg.suddenStart) * st.cfg.suddenInc;
+  const upgradeCost = (st, side) => Math.max(0, st.cfg.upgradeCost - (st.players[side].upgDisc || 0));
   function inRange(st, p, q, pos, e) {
     pos = pos || p; e = e || eff(st, p);
     const dist = hexDist(pos, q);
@@ -248,7 +253,7 @@
       v: 1, cfg, seed, rng: seed, seq: 0, phase: 'place', round: 1, first: 'A', active: 'A', turnSide: null,
       pieces: [], nextId: 1, removed: {}, marked: {}, trees: {}, treeMarked: {}, traps: [], log: [], lastEvents: [], lastSide: null,
       winner: null, reason: '', miniDeaths: 0, deadThisTurn: [], kingDead: {}, kingHpAt: {}, turnSecs: 0,
-      stats: { played: { A: {}, B: {} }, upgrades: { A: 0, B: 0 }, invests: { A: 0, B: 0 }, manuals: { A: 0, B: 0 }, turns: 0 },
+      stats: { played: { A: {}, B: {} }, upgrades: { A: 0, B: 0 }, invests: { A: 0, B: 0 }, manuals: { A: 0, B: 0 }, turns: 0, sudden: { A: 0, B: 0 } },
       players: {},
     };
     st.first = opt.first === 'A' || opt.first === 'B' ? opt.first : (rnd(st) < 0.5 ? 'A' : 'B');
@@ -298,6 +303,7 @@
     for (let i = 0; i < n; i++) {
       if (!pl.deck.length) { log(st, `${sideName(st, side)} 덱이 비어 드로우를 건너뜀`); return; }
       const c = pl.deck.shift();
+      pl.drawn = (pl.drawn || 0) + 1;
       if (pl.hand.length >= st.cfg.handMax) { pl.deck.push(c); log(st, `${sideName(st, side)} 손패가 가득 차 ${CARDS[c.id].name}이(가) 덱 맨 아래로`); }
       else pl.hand.push(c);
     }
@@ -309,7 +315,7 @@
     const a = st.cfg.apByTurn, base = a[Math.min(pl.turn, a.length) - 1];
     pl.baseAp = base;
     pl.ap = Math.min(st.cfg.apCap, base + pl.apBonus);
-    pl.apBonus = 0; pl.invested = 0;
+    pl.apBonus = 0; pl.invested = 0; pl.upgDisc = 0;
     for (const p of st.pieces) if (p.side === side) { p.moved = 0; p.manual = false; }
     st.deadThisTurn = [];
     draw(st, side, base);
@@ -346,13 +352,8 @@
         resolveDeaths(st, ev);
       }
     }
-    if (r + 1 >= cfg.shrinkStart) markRing(st, MAXRING - (r + 1 - cfg.shrinkStart));
-    if (r >= cfg.suddenStart) {
-      const dmg = cfg.suddenDmg + (r - cfg.suddenStart) * cfg.suddenInc;
-      for (const s of ['A', 'B']) { const k = kingOf(st, s); if (k) { dealDamage(st, k, dmg); ev.push({ k: 'sudden', tid: k.id, at: { c: k.c, d: k.d }, dmg }); } }
-      log(st, `서든데스 — 양쪽 왕에게 ${dmg} 피해`);
-      resolveDeaths(st, ev);
-    }
+    if (r + 1 >= cfg.shrinkStart) { const rg = MAXRING - (r + 1 - cfg.shrinkStart); if (rg > (cfg.shrinkMinRing || 0)) markRing(st, rg); }
+    if (r + 1 === cfg.suddenStart) log(st, `다음 라운드부터 서든데스 — 공격력 ×${cfg.suddenAtkMult}, 턴을 마칠 때마다 자기 왕 피해`);
   }
   function checkOver(st) {
     if (st.phase === 'over') return true;
@@ -508,6 +509,15 @@
   function endTurn(st, side, ev) {
     autoPhase(st, side, ev);
     st.lastSide = side;
+    if (inSudden(st) && !st.kingDead.A && !st.kingDead.B) {
+      const k = kingOf(st, side), dmg = suddenDamage(st);
+      if (k) {
+        dealDamage(st, k, dmg); ev.push({ k: 'sudden', tid: k.id, at: { c: k.c, d: k.d }, dmg });
+        st.stats.sudden[side] = (st.stats.sudden[side] || 0) + dmg;
+        log(st, `서든데스 — ${sideName(st, side)} 왕 ${dmg} 피해`);
+        resolveDeaths(st, ev);
+      }
+    }
     if (checkOver(st)) return;
     if (side !== st.first) { endRound(st, ev); if (checkOver(st)) return; st.round++; }
     startTurn(st, other(side));
@@ -555,11 +565,7 @@
   function unitCells(st, side, backOnly) {
     return ALL_CELLS.filter(x => valid(st, x.c, x.d) && !pieceAt(st, x.c, x.d) && (backOnly ? depth(side, x.d) === 0 : depth(side, x.d) <= 2));
   }
-  function robotsConnected(st, ps) {
-    let edges = 0;
-    for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) if (hexDist(ps[i], ps[j]) === 1) edges++;
-    return edges >= 2;
-  }
+
   // 손패 카드 한 장의 대상 정보(UI 하이라이트용)
   // 빈 칸(나무·축소·기물·내 함정 없는 칸)
   const emptyCells = (st, side) => ALL_CELLS.filter(x => valid(st, x.c, x.d) && !pieceAt(st, x.c, x.d) && !(st.traps || []).some(t => t.side === side && t.c === x.c && t.d === x.d));
@@ -575,7 +581,6 @@
       case 'ownNonKing': return { kind: 'piece', pids: own.filter(p => !p.king).map(p => p.id) };
       case 'enemyUnitDir': return { kind: 'pieceDir', pids: en.filter(p => !p.king).map(p => p.id) };
       case 'anyPieceExhaust': return { kind: 'pieceEx', pids: st.pieces.map(p => p.id) };
-      case 'robots3': return { kind: 'multi', n: 3, pids: own.filter(p => !p.king && p.race === 'robot').map(p => p.id) };
       case 'dir': return { kind: 'dir' };
       case 'anyCell': return { kind: 'anyCell' };
       case 'cells2': return { kind: 'cells2', cells: emptyCells(st, side) };
@@ -744,13 +749,6 @@
           if (rest.length) { exIdx = pl.hand.findIndex(x => x.uid === a.ex && x.uid !== card.uid); if (exIdx < 0) return '함께 소멸시킬 손패 한 장을 고르세요'; }
           break;
         }
-        case 'robots3': {
-          if (!Array.isArray(a.pids) || new Set(a.pids).size !== 3) return '로봇 셋을 고르세요';
-          list = a.pids.map(id => pieceById(st, id));
-          if (list.some(p => !p || p.side !== side || p.king || p.race !== 'robot')) return '아군 로봇 셋을 고르세요';
-          if (!robotsConnected(st, list)) return '서로 이어진 로봇 셋이어야 합니다';
-          break;
-        }
         case 'dir': if (!(a.dir >= 0 && a.dir < 6)) return '방향을 고르세요'; if (!kingOf(st, side)) return '왕이 없습니다'; break;
         case 'anyCell': if (!inGrid(a.c, a.d) || st.removed[key(a.c, a.d)]) return '보드 위의 칸을 고르세요'; break;
         case 'emptyCell': if (!isEmptyFor(st, side, a)) return '빈 칸을 고르세요'; break;
@@ -782,22 +780,7 @@
           trapCheck(st, k, ev); trapCheck(st, tgt, ev);
           break;
         }
-        case 'masterup': pl.masterN = N; log(st, `이후 강화마다 무작위 스탯 +${N}`); break;
-        case 'merge': {
-          const at = { c: list[0].c, d: list[0].d };
-          const abil = [...new Set(list.flatMap(p => p.abil))];
-          const m = {
-            atk: Math.ceil(list.reduce((s, p) => s + p.atk, 0) * st.cfg.mergeMult),
-            hp: Math.ceil(list.reduce((s, p) => s + p.hp, 0) * st.cfg.mergeMult),
-            dmg: list.reduce((s, p) => s + p.dmg, 0),
-            rng: 3, mv: Math.min(...list.map(p => p.mv)), abil, token: false, race: 'robot',
-          };
-          st.pieces = st.pieces.filter(p => !list.includes(p));
-          const np = addPiece(st, side, 'mergebot', at.c, at.d, m);
-          ev.push({ k: 'deploy', pid: np.id, side, at });
-          log(st, `합체봇 탄생 — 공 ${m.atk} / 체 ${m.hp - m.dmg}`);
-          break;
-        }
+        case 'masterup': pl.masterN = N; pl.upgDisc = 1; log(st, `이번 턴 강화 비용 -1, 이후 강화마다 무작위 스탯 +${N}`); break;
         case 'harvest': {
           kill(st, tgt, ev, 'harvest');
           const k = kingOf(st, side);
@@ -926,8 +909,9 @@
     if (!p || p.side !== side) return '내 기물을 고르세요';
     if (!['atk', 'hp', 'rng'].includes(a.stat)) return '스탯을 고르세요';
     if (a.stat === 'rng' && !(a.dir >= 0 && a.dir < 6)) return '사거리를 늘릴 방향을 고르세요';
-    if (pl.ap < st.cfg.upgradeCost) return '행동권이 부족합니다';
-    pl.ap -= st.cfg.upgradeCost; st.stats.upgrades[side]++;
+    const uc = upgradeCost(st, side);
+    if (pl.ap < uc) return '행동권이 부족합니다';
+    pl.ap -= uc; st.stats.upgrades[side]++;
     const shared = applyUpgrade(st, side, p, a.stat, 1, a.dir);
     let txt = `${nameOf(st, p)} 강화: ${STAT_KO[a.stat]}${a.stat === 'rng' ? '(' + DIR_NAMES[a.dir] + ')' : ''} +1`;
     if (pl.masterN > 0) {
@@ -958,7 +942,7 @@
     DECK_RULES: DATA.DECK_RULES, poolFor: DATA.poolFor, validateDeck: DATA.validateDeck,
     other, key, inGrid, valid, dirVec, hexDist, depth, ring, sectors,
     newGame, apply, check, preview, eff, inRange, enemiesInRange, reachable, attackablesFrom,
-    targetsFor, unitCells, cardCost, pieceAt, pieceById, kingOf, nameOf, heroName, sideName, clone, linkCount, manualMoveRange,
+    targetsFor, unitCells, cardCost, upgradeCost, inSudden, suddenDamage, pieceAt, pieceById, kingOf, nameOf, heroName, sideName, clone, linkCount, manualMoveRange,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = ENGINE;
   else root.CC = ENGINE;

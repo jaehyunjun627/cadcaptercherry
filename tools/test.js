@@ -31,7 +31,9 @@ const hpOf = (st, p) => CC.eff(st, p).hp;
   ok(!!CC.validateDeck('chessking', ['gust', 'gust', 'gust', 'pawn', 'pawn', 'archer', 'archer', 'knight', 'knight', 'wall', 'queen', 'bone']), '주문 3장은 거부');
   ok(!!CC.validateDeck('chessking', ['pawn', 'pawn', 'pawn', 'pawn', 'archer', 'archer', 'knight', 'knight', 'wall', 'queen', 'bone', 'gust']), '기물 4장은 거부');
   ok(!!CC.validateDeck('chessking', ['queen', 'queen', 'pawn', 'pawn', 'archer', 'archer', 'knight', 'knight', 'wall', 'wall', 'bone', 'gust']), '영웅 전용 카드 2장은 거부');
-  ok(!CC.validateDeck('engineer', ['spearman', 'spearman', 'spearman', 'wallup', 'wallup', 'spike', 'linkbot', 'linkbot', 'laserbot', 'laserbot', 'merge', 'bone']), '중립 카드는 모든 영웅이 사용');
+  ok(!CC.validateDeck('engineer', ['spearman', 'spearman', 'spearman', 'wallup', 'wallup', 'spike', 'linkbot', 'masterup', 'laserbot', 'laserbot', 'smashbot', 'bone']), '중립 카드는 모든 영웅이 사용');
+  ok(!!CC.validateDeck('acrobat', ['linkbot', 'skeleton', 'skeleton', 'summoner', 'summoner', 'summoner', 'ghoul', 'ghoul', 'giant', 'bone', 'quake', 'gust']), '링크봇은 기술자 전용');
+  ok(!CC.CARDS.merge && !CC.CARDS.mergebot, '합체 프로토콜 삭제');
   ok(!!CC.validateDeck('chessking', ['linkbot', 'pawn', 'archer', 'archer', 'knight', 'knight', 'wall', 'wall', 'queen', 'queen', 'bone', 'gust']), '다른 종족 기물은 거부');
   ok(!!CC.validateDeck('engineer', ['harvest', 'linkbot', 'linkbot', 'smashbot', 'smashbot', 'laserbot', 'laserbot', 'vroombot', 'vroombot', 'cannon', 'cannon', 'gust']), '다른 영웅 전용 카드는 거부');
   ok(!!CC.validateDeck('chessking', ['pawn']), '장수 부족은 거부');
@@ -97,11 +99,11 @@ const hpOf = (st, p) => CC.eff(st, p).hp;
   put(st, 'A', 'spinbot', 3, 9);
   const ws = [put(st, 'B', 'wall', 3, 7), put(st, 'B', 'wall', 2, 8), put(st, 'B', 'wall', 4, 10)];
   endA(st);
-  ok(ws.every(w => w.dmg === 5), '빙글빙글봇은 인접 적 모두 공격');
+  ok(ws.every(w => w.dmg === CC.CARDS.spinbot.atk), '빙글빙글봇은 인접 적 모두 공격');
 }
 {
   const st = blank('engineer', 'chessking');
-  put(st, 'A', 'boombot', 3, 9); const w = put(st, 'A', 'wall', 2, 10); const pw = put(st, 'B', 'pawn', 3, 7);
+  const bb = put(st, 'A', 'boombot', 3, 9); bb.hp = 1; const w = put(st, 'A', 'wall', 2, 10); const pw = put(st, 'B', 'pawn', 3, 7);
   endB(st);
   ok(pw.dmg === 2 && w.dmg === 2, '쾅쾅봇 유언: 인접 모든 칸 2 피해');
 }
@@ -110,7 +112,7 @@ const hpOf = (st, p) => CC.eff(st, p).hp;
   const sc = put(st, 'A', 'scrapbot', 3, 9); sc.hp = 1; const lb = put(st, 'A', 'laserbot', 5, 11);
   put(st, 'B', 'pawn', 3, 7);
   endB(st);
-  ok(!alive(st, sc) && lb.atk === 4 && lb.hp === 2, '고철봇 유언: 아군 로봇에 공·체');
+  ok(!alive(st, sc) && lb.atk === CC.CARDS.laserbot.atk + sc.atk && lb.hp === CC.CARDS.laserbot.hp + 1, '고철봇 유언: 아군 로봇에 공·체');
 }
 {
   const st = blank('engineer', 'chessking');
@@ -303,6 +305,58 @@ const hpOf = (st, p) => CC.eff(st, p).hp;
   st.active = 'B'; st.turnSide = 'B';
   const r = CC.apply(st, 'B', { t: 'end' });
   ok(r.ok && !alive(st, sk), '가시 함정으로 죽은 기물은 공격하지 않음');
+}
+
+// ── 숙련: 카드 한 장마다 따로 ──
+{
+  const st = blank('acrobat', 'chessking');
+  const u1 = give(st, 'A', 'summoner'), u2 = give(st, 'A', 'summoner');
+  const cnt = () => st.pieces.filter(p => p.card === 'minisk').length;
+  CC.apply(st, 'A', { t: 'play', uid: u1, c: 2, d: 14 }); const a1 = cnt();
+  // 같은 카드(u1)를 다시 손에 넣어 두 번째 사용
+  const pl = st.players.A; const back = pl.deck.findIndex(x => x.uid === u1); pl.hand.push(pl.deck.splice(back, 1)[0]);
+  CC.apply(st, 'A', { t: 'play', uid: u1, c: 6, d: 14 }); const a2 = cnt() - a1;
+  CC.apply(st, 'A', { t: 'play', uid: u2, c: 4, d: 12 }); const a3 = cnt() - a1 - a2;
+  ok(a1 === 1 && a2 === 2 && a3 === 1 && pl.mastery[u1] === 2 && pl.mastery[u2] === 1, `소환사 숙련은 카드마다 따로 (1장째 ${a1}, 같은 카드 두 번째 ${a2}, 다른 카드 ${a3})`);
+}
+// ── 링크봇 공유 강화: 링크봇이 죽어도, 나중에 내는 로봇에도 영구 적용 ──
+{
+  const st = blank('engineer', 'chessking');
+  const lb = put(st, 'A', 'linkbot', 4, 12);
+  CC.apply(st, 'A', { t: 'upgrade', pid: lb.id, stat: 'hp' });
+  st.pieces = st.pieces.filter(p => p !== lb); // 링크봇 사망
+  const u = give(st, 'A', 'laserbot');
+  CC.apply(st, 'A', { t: 'play', uid: u, c: 3, d: 13 });
+  const lz = st.pieces.find(p => p.card === 'laserbot');
+  ok(CC.eff(st, lz).maxHp === CC.CARDS.laserbot.hp + 1, '링크봇 체력 강화: 링크봇이 죽은 뒤 새로 낸 로봇도 체력 +1');
+}
+// ── 숙련된 강화!: 이번 턴 강화 비용 -1 ──
+{
+  const st = blank('engineer', 'chessking');
+  const r = put(st, 'A', 'laserbot', 4, 12);
+  const u = give(st, 'A', 'masterup'); st.players.A.ap = 2;
+  CC.apply(st, 'A', { t: 'play', uid: u });
+  const ap0 = st.players.A.ap;
+  CC.apply(st, 'A', { t: 'upgrade', pid: r.id, stat: 'atk' });
+  ok(ap0 === 1 && st.players.A.ap === 1, '숙련된 강화!: 이번 턴 강화 비용 0 (기본 1 - 1)');
+  endA(st); st.active = 'A'; st.players.A.ap = 3; st.players.A.upgDisc = 0; // 다음 턴 시작 시 초기화
+  ok(CC.upgradeCost(st, 'A') === 1, '다음 턴에는 강화 비용이 돌아옴');
+}
+// ── 서든데스 ──
+{
+  const st = blank(); st.round = st.cfg.suddenStart;
+  const p = put(st, 'A', 'knight', 4, 12);
+  ok(CC.eff(st, p).atk === CC.CARDS.knight.atk * 2, '서든데스: 공격력 2배');
+  const ka = CC.kingOf(st, 'A'), kb = CC.kingOf(st, 'B');
+  endA(st);
+  ok(ka.dmg === st.cfg.suddenDmg && kb.dmg === 0, '서든데스: 턴을 마친 쪽 왕만 피해');
+}
+{
+  const st = blank(); st.cfg.shrinkStart = 2; st.cfg.suddenStart = 99;
+  const ka = CC.kingOf(st, 'A'), kb = CC.kingOf(st, 'B'); ka.c = 4; ka.d = 8; kb.c = 4; kb.d = 6;
+  for (let r = 1; r <= 8; r++) { endA(st); endB(st); if (st.phase === 'over') break; }
+  const left = CC.ALL_CELLS.filter(x => !st.removed[CC.key(x.c, x.d)]).length;
+  ok(left === 19, '맵 축소는 2고리(19칸)에서 멈춤 (남은 칸 ' + left + ')');
 }
 
 console.log(`\n${pass} 통과 · ${fail} 실패`);

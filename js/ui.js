@@ -187,6 +187,8 @@
         id: S.meta.id, at: new Date().toLocaleString('ko-KR'), mode: S.mode,
         heroA: st.players.A.hero, heroB: st.players.B.hero, first: st.first, winner: st.winner, reason: st.reason,
         rounds: st.round, turns: st.stats.turns, sec: Math.round((Date.now() - S.meta.started) / 1000),
+        kingHp: { A: st.kingDead.A ? 0 : CC.eff(st, CC.kingOf(st, 'A')).hp, B: st.kingDead.B ? 0 : CC.eff(st, CC.kingOf(st, 'B')).hp },
+        drawn: { A: st.players.A.drawn || 0, B: st.players.B.drawn || 0 }, sudden: st.stats.sudden,
         played: st.stats.played, upgrades: st.stats.upgrades, invests: st.stats.invests, manuals: st.stats.manuals,
         cfg: cfgDiff, surveys: [],
       });
@@ -262,8 +264,8 @@
     const label = p.king ? '왕' : cd.short;
     let s = `<g class="pc" data-pid="${p.id}">`;
     s += discSvg(x, y, r, p.side, p.king, iconOf(p.card, p.king, hero), label, p.token);
-    const atkBase = p.king ? st.cfg.kingAtk : p.card === 'mergebot' ? null : cd.atk;
-    const hpBase = p.king ? st.cfg.kingHp : p.card === 'mergebot' ? null : cd.hp;
+    const atkBase = p.king ? st.cfg.kingAtk : cd.atk;
+    const hpBase = p.king ? st.cfg.kingHp : cd.hp;
     s += statBadges(x, y, e.atk, e.hp, atkBase, hpBase, e.maxHp, p.token);
     for (let i = 0; i < 6; i++) {
       if (e.dir[i] <= 0) continue;
@@ -692,7 +694,6 @@
     const e = CC.eff(st, p), cd = CARDS[p.card], mine = p.side === actingSide();
     const dirs = e.dir.map((v, i) => v ? `${CC.DIR_NAMES[i]}+${v}` : '').filter(Boolean).join(', ');
     let txt = p.king ? `${HEROES[st.players[p.side].hero].name}의 왕. 체력이 0이 되면 패배합니다. 스스로 이동하지 않고 '행동'으로 1칸 움직입니다.` + (HEROES[st.players[p.side].hero].kingLink ? ' 이어진 체스 기물 하나당 공격력 +2, 체력 +1.' : '') : cd.text;
-    if (p.card === 'mergebot') txt = '합친 능력: ' + (p.abil.length ? p.abil.map(a => ({ multi3: '셋까지 공격', charge: '돌격', linkShare: '강화 공유', mourn: '추모', giant: '거인 성장', deathSkull: '유언 해골', deathBomb: '유언 폭발', noAct: '행동 안 함' }[a] || a)).join(', ') : '없음');
     let btns = '';
     const pd = S.pending;
     if (mine && canAct() && st.phase === 'play') {
@@ -702,7 +703,7 @@
         btns = pd.stat === 'rng' ? `<p>사거리를 늘릴 방향을 보드의 화살표로 고르세요.</p><div class="btns"><button class="btn sm" data-act="cancel">취소</button></div>` :
           `<div class="btns"><button class="btn sm" data-act="upg" data-s="atk">공격력 +1</button><button class="btn sm" data-act="upg" data-s="hp">체력 +1</button><button class="btn sm" data-act="upg" data-s="rng">사거리 +1 (방향)</button><button class="btn sm" data-act="cancel">취소</button></div>`;
       } else {
-        const ac = st.cfg.actionCost, uc = st.cfg.upgradeCost, ap = st.players[p.side].ap;
+        const ac = st.cfg.actionCost, uc = CC.upgradeCost(st, p.side), ap = st.players[p.side].ap;
         const canManual = !p.abil.includes('noAct') && !(st.cfg.manualOncePerPiece && p.manual) && ap >= ac;
         btns = `<div class="btns"><button class="btn sm" data-act="manual" ${canManual ? '' : 'disabled'}>행동 (${ac})</button><button class="btn sm" data-act="upgrade" ${ap >= uc ? '' : 'disabled'}>강화 (${uc})</button></div>`;
       }
@@ -799,7 +800,7 @@
     app.innerHTML = `<div class="game">
       <div class="col left">${barHtml(foe)}${barHtml(me)}${infoHtml()}</div>
       <div class="center">
-        <div class="status"><span class="msg${S.msgErr ? ' err' : ''}">${esc(msg)}</span>${netWarn}<div class="timer hide" id="timer"><span>-</span><div class="t"><i></i></div></div></div>
+        <div class="status"><span class="msg${S.msgErr ? ' err' : ''}">${esc(msg)}</span>${netWarn}${st.phase === 'play' && CC.inSudden(st) ? `<span class="sudden">서든데스 · 공격력 ×${st.cfg.suddenAtkMult} · 턴을 마치면 내 왕 -${CC.suddenDamage(st)}</span>` : st.phase === 'play' && st.round + 1 === st.cfg.suddenStart ? `<span class="sudden soon">다음 라운드 서든데스</span>` : ''}<div class="timer hide" id="timer"><span>-</span><div class="t"><i></i></div></div></div>
         <div class="boardwrap" id="bwrap">${boardSvg(st, view, { hl, compass, preview, showLast: S.showLast })}</div>
         <div class="toggles">
           <label><input type="checkbox" data-tg="showPreview" ${S.showPreview ? 'checked' : ''}> 턴 종료 미리보기</label>
@@ -914,10 +915,11 @@
       <h3>맵</h3><ul><li>클래식 보드는 9열, 좌우가 둥근 69칸입니다. 나무 ${c.treeCount}그루가 양 진영 최전방 두 줄에 판마다 무작위로, 점대칭으로 심어집니다. 나무는 지나가거나 기물을 놓을 수 없지만, 사거리 공격은 막지 않습니다. 밀려난 기물과 수레바퀴도 나무에서 멈춥니다.</li>
         <li>자동 이동은 나무를 돌아가는 걸음 수 기준으로 상대 왕에 가까워지는 칸을 고릅니다(비숍은 직선 거리 기준).</li>
         <li>맵이 고리 하나를 지울 때마다, 두 고리 안쪽의 나무가 부서져 평지가 됩니다(한 라운드 전에 빗금으로 표시).</li><li>${c.shrinkStart}라운드가 끝날 때부터 매 라운드 바깥 고리가 사라집니다. 사라질 칸은 1라운드 전에 빗금으로 표시되고, 그 칸의 기물은 왕을 포함해 파괴됩니다.</li>
-        <li>${c.suddenStart}라운드가 끝날 때부터 양쪽 왕이 매 라운드 ${c.suddenDmg}, ${c.suddenDmg + c.suddenInc}, … 피해를 받습니다.</li></ul>
+        <li>맵은 중심에서 ${c.shrinkMinRing}고리까지는 남고 더 줄어들지 않습니다.</li>
+        <li>서든데스(${c.suddenStart}라운드부터): 모든 기물의 공격력 ×${c.suddenAtkMult}. 각자 턴을 마칠 때마다 자기 왕이 피해를 받습니다(${c.suddenStart}라운드 ${c.suddenDmg}, 다음 라운드 ${c.suddenDmg + c.suddenInc}, …).</li></ul>
       <h3>이번 MVP에서 정한 해석</h3><ul><li>체스 연결 보너스는 <b>바로 옆에 붙은</b> 아군 체스 기물 수만큼 적용. 체스 킹의 왕도 체스 기물로 칩니다. 연결이 끊겨 체력이 0 이하가 되면 죽습니다.</li>
         <li>링크봇 강화는 ${c.linkbotFuture ? '나중에 내는 로봇에도' : '그 순간 필드의 로봇에만'} 적용됩니다.</li>
-        <li>숙련 N은 카드마다 저장되고 처음 1, 쓸 때마다 +1. 영혼 수확은 왕의 공격력·체력·사거리 +1(이동 제외)과 카드 1장 드로우.</li>
+        <li>숙련 N은 카드 한 장마다 따로 저장됩니다(같은 카드 여러 장끼리 연동되지 않음). 처음 1, 그 카드를 쓸 때마다 +1. 영혼 수확은 왕의 공격력·체력·사거리 +1(이동 제외)과 카드 1장 드로우.</li>
         <li>해골 수레바퀴는 원하는 방향으로 굴리고, 아군은 통과, 맵 끝이나 사라진 칸에서 멈춥니다.</li>
         <li>휘잉 돌풍!은 기물·나무·맵 끝·사라진 칸에 막히면 멈춥니다. 꼬마 해골 소환 칸이 막히면 적 왕 주변 빈칸, 그것도 없으면 소환되지 않습니다.</li>
         <li>살 주고 뼈 치기!는 왕도 노릴 수 있습니다.</li>

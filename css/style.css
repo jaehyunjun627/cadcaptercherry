@@ -174,3 +174,5 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .card .cart img{width:52px;height:52px;image-rendering:pixelated;pointer-events:none}
 .drow{grid-template-columns:34px 40px 1fr auto}
 .drow .dicon{width:40px;height:40px;image-rendering:pixelated}
+.status .sudden{background:#7a1630;color:#fff;border-radius:10px;padding:4px 10px;font-size:14px;white-space:nowrap}
+.status .sudden.soon{background:#5a3a10}

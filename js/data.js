@@ -18,12 +18,12 @@
     kingAtk: 1, kingHp: 20, kingRng: 1,
     kingManualMove: 1,     // 왕은 '행동'으로만 1칸 이동
     shrinkStart: 6,        // 이 라운드가 끝날 때 첫 축소
-    suddenStart: 8,        // 이 라운드가 끝날 때부터 왕 자동 피해
-    suddenDmg: 1, suddenInc: 1,
+    suddenStart: 8,        // 이 라운드부터 서든데스: 공격력 ×suddenAtkMult, 턴을 마칠 때마다 그 쪽 왕 피해
+    suddenDmg: 1, suddenInc: 1, suddenAtkMult: 2,
+    shrinkMinRing: 2,      // 맵 축소는 중심에서 이 고리까지는 남긴다(2면 19칸)
     tokenCap: 5,           // 확정
     linkbotFuture: true,   // 링크봇 강화가 나중에 내는 로봇에도 적용되는지
     masterUpCost: 1,       // 숙련된 강화! 비용(미정 → 1)
-    mergeMult: 1.5,        // 합체 프로토콜: 공·체 = 셋의 합 × 이 값(올림)
     treeCount: 8,          // 나무 수(짝수). 최전방 두 줄에 무작위 점대칭
     timer: true,
     secPerAp: 20,          // 확정: 기본 행동권 1개당 20초
@@ -37,10 +37,11 @@
     shrinkStart: ['맵 축소 시작 라운드', 2, 20],
     suddenStart: ['서든데스 시작 라운드', 2, 25],
     suddenDmg: ['서든데스 첫 피해', 1, 5],
+    suddenAtkMult: ['서든데스 공격력 배수', 1, 3],
+    shrinkMinRing: ['축소 후 남길 고리(중심 기준)', 0, 4],
     tokenCap: ['토큰 상한', 1, 10],
     handStart: ['시작 손패', 1, 6],
     masterUpCost: ['숙련된 강화! 비용', 0, 3],
-    mergeMult: ['합체 배수(공·체)', 1, 3, 0.1],
     secPerAp: ['행동권당 초', 5, 60],
     treeCount: ['나무 수 (짝수, 점대칭)', 0, 12, 2],
   };
@@ -72,24 +73,22 @@
     castling: { name: '캐슬링', type: 'spell', cost: 1, target: 'ownChess', hero: true, of: 'chessking', text: '왕과 아군 체스 기물의 위치를 바꾼다' },
 
     // ── 로봇 ──
-    linkbot:  { name: '링크봇', short: '링', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 3, rng: 1, mv: 1, abil: ['linkShare'], text: '이 로봇이 강화될 때마다 이번 게임의 모든 로봇이 같은 강화를 얻는다' },
-    smashbot: { name: '와장창봇', short: '와', race: 'robot', type: 'unit', cost: 1, atk: 2, hp: 2, rng: 1, mv: 1, abil: ['multi3'], text: '공격할 때 사거리 안의 적을 셋까지 공격한다' },
-    laserbot: { name: '레이저봇', short: '레', race: 'robot', type: 'unit', cost: 1, atk: 3, hp: 1, rng: 2, mv: 1, text: '능력 없음' },
-    vroombot: { name: '부릉봇', short: '부', race: 'robot', type: 'unit', cost: 2, atk: 3, hp: 7, rng: 1, mv: 2, abil: ['charge'], text: '돌격: 이번 턴에 이동한 칸 수만큼 공격력 +1' },
-    spanner:  { name: '스패너봇', short: '스', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 3, rng: 1, mv: 1, deploy: 'spanner', text: '선언: 인접한 로봇 하나의 무작위 스탯 +1' },
-    boombot:  { name: '쾅쾅봇', short: '쾅', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 2, rng: 1, mv: 2, abil: ['deathBoom'], text: '유언: 인접한 모든 칸에 2 피해(아군 포함)' },
-    magnet:   { name: '자석봇', short: '자', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 2, rng: 2, mv: 1, deploy: 'magnet', text: '선언: 사거리 안의 적 하나를 1칸 끌어온다' },
-    scrapbot: { name: '고철봇', short: '고', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 2, rng: 1, mv: 1, abil: ['deathScrap'], text: '유언: 무작위 아군 로봇 하나에 이 로봇의 공격력과 체력을 더해 준다' },
-    shieldbot: { name: '방패봇', short: '방', race: 'robot', type: 'unit', cost: 2, atk: 2, hp: 8, rng: 1, mv: 1, abil: ['shield'], text: '인접한 아군 로봇이 받는 피해를 대신 받는다' },
-    cannon:   { name: '대포봇', short: '대', race: 'robot', type: 'unit', cost: 2, atk: 5, hp: 5, rng: 3, mv: 0, text: '이동하지 않는다' },
-    spinbot:  { name: '빙글빙글봇', short: '빙', race: 'robot', type: 'unit', cost: 3, atk: 5, hp: 10, rng: 1, mv: 1, abil: ['cleave'], text: '공격할 때 인접한 적 모두에게 피해를 준다' },
-    masterup: { name: '숙련된 강화!', type: 'spell', cost: 'cfg', target: 'none', hero: true, of: 'engineer', mastery: true, text: '이후 강화할 때마다 무작위 스탯 하나가 추가로 N 오른다. 다시 쓰면 새 N으로 덮어쓴다' },
-    merge:    { name: '합체 프로토콜', type: 'spell', cost: 3, target: 'robots3', hero: true, of: 'engineer', text: '이어진 아군 로봇 셋을 하나로 합친다. 공·체는 셋의 합 × 1.5(올림), 사거리 3 고정, 이동은 가장 낮은 값' },
-    mergebot: { name: '합체봇', short: '합', race: 'robot', type: 'unit', cost: 0, atk: 0, hp: 0, rng: 3, mv: 1, token: true, nodeck: true, text: '합체 프로토콜로 만들어진 로봇' },
+    linkbot:  { name: '링크봇', short: '링', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 4, rng: 1, mv: 1, abil: ['linkShare'], hero: true, of: 'engineer', text: '기술자 전용. 이 로봇이 강화될 때마다 이번 게임의 모든 로봇(나중에 낼 로봇 포함)이 같은 강화를 영구히 얻는다' },
+    smashbot: { name: '와장창봇', short: '와', race: 'robot', type: 'unit', cost: 1, atk: 2, hp: 3, rng: 1, mv: 1, abil: ['multi3'], text: '공격할 때 사거리 안의 적을 셋까지 공격한다' },
+    laserbot: { name: '레이저봇', short: '레', race: 'robot', type: 'unit', cost: 1, atk: 3, hp: 2, rng: 2, mv: 1, text: '능력 없음' },
+    vroombot: { name: '부릉봇', short: '부', race: 'robot', type: 'unit', cost: 2, atk: 4, hp: 7, rng: 1, mv: 2, abil: ['charge'], text: '돌격: 이번 턴에 이동한 칸 수만큼 공격력 +1' },
+    spanner:  { name: '스패너봇', short: '스', race: 'robot', type: 'unit', cost: 1, atk: 2, hp: 3, rng: 1, mv: 1, deploy: 'spanner', text: '선언: 인접한 로봇 하나의 무작위 스탯 +1' },
+    boombot:  { name: '쾅쾅봇', short: '쾅', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 3, rng: 1, mv: 2, abil: ['deathBoom'], text: '유언: 인접한 모든 칸에 2 피해(아군 포함)' },
+    magnet:   { name: '자석봇', short: '자', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 3, rng: 2, mv: 1, deploy: 'magnet', text: '선언: 사거리 안의 적 하나를 1칸 끌어온다' },
+    scrapbot: { name: '고철봇', short: '고', race: 'robot', type: 'unit', cost: 1, atk: 2, hp: 2, rng: 1, mv: 1, abil: ['deathScrap'], text: '유언: 무작위 아군 로봇 하나에 이 로봇의 공격력과 체력을 더해 준다' },
+    shieldbot: { name: '방패봇', short: '방', race: 'robot', type: 'unit', cost: 2, atk: 3, hp: 8, rng: 1, mv: 1, abil: ['shield'], text: '인접한 아군 로봇이 받는 피해를 대신 받는다' },
+    cannon:   { name: '대포봇', short: '대', race: 'robot', type: 'unit', cost: 2, atk: 5, hp: 6, rng: 3, mv: 0, text: '이동하지 않는다' },
+    spinbot:  { name: '빙글빙글봇', short: '빙', race: 'robot', type: 'unit', cost: 3, atk: 6, hp: 10, rng: 1, mv: 1, abil: ['cleave'], text: '공격할 때 인접한 적 모두에게 피해를 준다' },
+    masterup: { name: '숙련된 강화!', type: 'spell', cost: 'cfg', target: 'none', hero: true, of: 'engineer', mastery: true, text: '이번 턴 강화 비용 -1. 이후 강화할 때마다 무작위 스탯 하나가 추가로 N 오른다. 다시 쓰면 새 N으로 덮어쓴다' },
 
     // ── 언데드 ──
     skeleton: { name: '덜그럭 해골', short: '해', race: 'undead', type: 'unit', cost: 1, atk: 2, hp: 2, rng: 1, mv: 1, abil: ['deathSkull'], text: '유언: 적 왕 한 칸 뒤에 꼬마 해골을 소환한다' },
-    summoner: { name: '숙련된 해골 소환사', short: '소', race: 'undead', type: 'unit', cost: 1, atk: 2, hp: 2, rng: 2, mv: 1, mastery: true, deploy: 'summonN', text: '선언: 인접한 칸에 꼬마 해골을 N마리 소환한다' },
+    summoner: { name: '숙련된 해골 소환사', short: '소', race: 'undead', type: 'unit', cost: 2, atk: 2, hp: 5, rng: 2, mv: 1, mastery: true, deploy: 'summonN', text: '선언: 인접한 칸에 꼬마 해골을 N마리 소환한다' },
     ghoul:    { name: '꼬르륵 구울', short: '구', race: 'undead', type: 'unit', cost: 2, atk: 3, hp: 7, rng: 1, mv: 1, abil: ['mourn'], text: '추모: 아군이 죽을 때마다 공격력 +1' },
     bomb:     { name: '폭폭 해골폭탄', short: '폭', race: 'undead', type: 'unit', cost: 1, atk: 1, hp: 3, rng: 1, mv: 1, abil: ['deathBomb'], text: '유언: 반경 2칸 안의 적 모두에게 1 피해' },
     minisk:   { name: '꼬마 해골', short: '꼬', race: 'undead', type: 'unit', cost: 0, atk: 1, hp: 1, rng: 1, mv: 1, token: true, nodeck: true, text: '토큰. 덱에 들어가지 않는다' },
@@ -127,17 +126,17 @@
       name: '체스 킹', race: 'chess', color: '#3b6fd8',
       kingLink: { atk: 2, hp: 1 },
       desc: '이어진 체스 기물 하나당 왕이 공격력 +2, 체력 +1. 퀸과 캐슬링을 쓴다.',
-      deck: ['queen', 'castling', 'banner', 'guard', 'herald', 'herald', 'herald', 'trumpeter', 'bone', 'quake', 'quake', 'sweep'],
+      deck: ['queen', 'herald', 'herald', 'bishop', 'bishop', 'pawn', 'bone', 'gust', 'quake', 'quake', 'sweep', 'wallup'],
     },
     engineer: {
       name: '기술자', race: 'robot', color: '#d8902b',
-      desc: '강화와 합체. 로봇을 키우고 셋을 하나로 합친다.',
-      deck: ['merge', 'laserbot', 'smashbot', 'smashbot', 'shieldbot', 'shieldbot', 'vroombot', 'vroombot', 'vroombot', 'spearman', 'wallup', 'quake'],
+      desc: '강화. 링크봇과 숙련된 강화!로 로봇 전체를 키운다.',
+      deck: ['laserbot', 'shieldbot', 'shieldbot', 'vroombot', 'vroombot', 'vroombot', 'spinbot', 'spinbot', 'boombot', 'spearman', 'gust', 'wallup'],
     },
     acrobat: {
       name: '해골 곡예사', race: 'undead', color: '#8a52c9',
       desc: '아군의 죽음을 힘으로 바꾼다. 해골을 쏟아 내고 수레바퀴로 굴린다.',
-      deck: ['skeleton', 'skeleton', 'bonearcher', 'summoner', 'summoner', 'summoner', 'giant', 'wheel', 'quake', 'quake', 'sweep', 'whirl'],
+      deck: ['skeleton', 'bonearcher', 'summoner', 'summoner', 'giant', 'giant', 'vampire', 'vampire', 'bone', 'bone', 'quake', 'gust'],
     },
   };
 

@@ -80,14 +80,6 @@
       const tok = own.find(p => p.token && !p.king);
       if (tok) return { t: 'play', uid: harvest.uid, pid: tok.id };
     }
-    const merge = has('merge');
-    if (merge) {
-      const robots = own.filter(p => p.race === 'robot' && !p.king);
-      for (const a of robots) {
-        const nb = robots.filter(b => b !== a && CC.hexDist(a, b) === 1);
-        if (nb.length >= 2) return { t: 'play', uid: merge.uid, pids: [a.id, nb[0].id, nb[1].id] };
-      }
-    }
     const sweep = has('sweep');
     if (sweep && foes.filter(p => p.token).length >= 2) return { t: 'play', uid: sweep.uid };
     for (const id of ['whirl', 'fireball']) {
@@ -147,7 +139,7 @@
     if (ap > 0) {
       const expensive = hand.some(h => h.cost > ap && h.cost <= cfg.apCap);
       if (expensive && pl.invested === 0) return { t: 'invest', n: ap };
-      if (ap >= cfg.upgradeCost && cfg.upgradeCost > 0) {
+      if (ap >= CC.upgradeCost(st, side) && (cfg.upgradeCost > 0 || pl.upgDisc)) {
         const cand = own.filter(p => !p.king && !p.abil.includes('noAct'));
         const link = cand.find(p => p.abil.includes('linkShare'));
         const tgt = link || (enKing && cand.sort((a, b) => CC.hexDist(a, enKing) - CC.hexDist(b, enKing))[0]) || (myKing);
