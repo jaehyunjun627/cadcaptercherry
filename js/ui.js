@@ -744,6 +744,7 @@
       `<label>${lab}<input type="number" data-cfg="${k}" min="${mn}" max="${mx}" step="${step || 1}" value="${S.cfg[k]}"></label>`).join('') +
       `<label>턴 타이머<input type="checkbox" data-cfgb="timer" ${S.cfg.timer ? 'checked' : ''}></label>
        <label>후공에게 동전 지급<input type="checkbox" data-cfgb="secondCoin" ${S.cfg.secondCoin ? 'checked' : ''}></label>
+       <label>행동권으로 기본 강화(영웅 능력)<input type="checkbox" data-cfgb="upgradeAction" ${S.cfg.upgradeAction ? 'checked' : ''}></label>
        <label>링크봇 강화가 나중 로봇에도 적용<input type="checkbox" data-cfgb="linkbotFuture" ${S.cfg.linkbotFuture ? 'checked' : ''}></label>
        <label>같은 기물은 한 턴에 '행동' 1번<input type="checkbox" data-cfgb="manualOncePerPiece" ${S.cfg.manualOncePerPiece ? 'checked' : ''}></label>`;
     app.innerHTML = `<div class="lobby">
@@ -789,7 +790,7 @@
         const ac = st.cfg.actionCost, uc = CC.upgradeCost(st, p.side), ap = st.players[p.side].ap;
         const canManual = !p.abil.includes('noAct') && !(st.cfg.manualOncePerPiece && p.manual) && ap >= ac;
         const left = CC.upgradesLeft(st, p.side);
-        btns = `<div class="btns"><button class="btn sm" data-act="manual" ${canManual ? '' : 'disabled'}>행동 (${ac})</button><button class="btn sm" data-act="upgrade" ${ap >= uc && left > 0 ? '' : 'disabled'}>강화 (${uc} · ${left}회 남음)</button>${p.king ? '' : `<button class="btn sm${p.hold ? ' pri' : ''}" data-act="hold" data-pid="${p.id}">${p.hold ? '제자리 해제' : '제자리 지키기'}</button>`}</div><p class="hint">기물을 우클릭하면 바로 행동·강화를 고를 수 있습니다.</p>`;
+        btns = `<div class="btns"><button class="btn sm" data-act="manual" ${canManual ? '' : 'disabled'}>행동 (${ac})</button>${!st.cfg.upgradeAction ? '' : `<button class="btn sm" data-act="upgrade" ${ap >= uc && left > 0 ? '' : 'disabled'}>강화 (${uc} · ${left}회 남음)</button>`}${p.king ? '' : `<button class="btn sm${p.hold ? ' pri' : ''}" data-act="hold" data-pid="${p.id}">${p.hold ? '제자리 해제' : '제자리 지키기'}</button>`}</div><p class="hint">기물을 우클릭하면 바로 행동·제자리 지키기를 고를 수 있습니다.</p>`;
       }
     }
     return `<div class="ppop" id="ppop" role="dialog" aria-label="기물 정보"><button class="pclose" data-act="desel" aria-label="닫기">×</button><h3><span class="dot ${p.side}"></span> ${esc(CC.nameOf(st, p))}</h3>
@@ -799,7 +800,7 @@
 
   // ── 카드 앞면(손패·배치 툴팁·덱 보기 공용) ──
   const SWORD_SVG = '<svg class="sw" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 2.5l-1 4.2L9 17.2l-2.2-2.2L17.3 4.5z" fill="#e9eef5" stroke="#120c16" stroke-width="1.2" stroke-linejoin="round"/><path d="M4.2 13.8l6 6M6 18l-2.6 2.6" stroke="#120c16" stroke-width="2.6" stroke-linecap="round"/><path d="M4.2 13.8l6 6" stroke="#c9932b" stroke-width="1.4" stroke-linecap="round"/></svg>';
-  const SPELL_GLYPH = { castling: '⇄', masterup: '⚙', harvest: '☽', wheel: '◎', gust: '➶', bone: '✖', quake: '≋', fireball: '✹', whirl: '↻', sweep: '✦', wallup: '▦', spike: '▲', coin: '●', rally: '⚑', recruit: '✚' };
+  const SPELL_GLYPH = { castling: '⇄', masterup: '⚙', harvest: '☽', wheel: '◎', gust: '➶', bone: '✖', quake: '≋', fireball: '✹', whirl: '↻', sweep: '✦', wallup: '▦', spike: '▲', coin: '●', rally: '⚑', recruit: '✚', warband: '⚔', tune: '✎', patch: '✚', boost: '▲', scope: '◎', double: '⇈', mass: '✷', overload: '⚡' };
   const KW_RE = /(연결 보너스|선언|유언|숙련|돌격|추모|흡수|토큰)(?=[:. ]|$)/g;
   const kwText = t => esc(t).replace(KW_RE, '<b class="kw">$1</b>');
   function cardFrame(cd) {
@@ -966,8 +967,8 @@
       const canManual = !p.abil.includes('noAct') && !(st.cfg.manualOncePerPiece && p.manual) && pl.ap >= ac;
       const canUp = pl.ap >= uc && left > 0;
       items += `<button data-act="manual" ${canManual ? '' : 'disabled'}><b>행동</b><span>이동·공격 · 행동권 ${ac}${p.manual ? ' · 이번 턴 함' : ''}</span></button>`;
-      items += `<button data-act="upgnow" data-s="both" ${canUp ? '' : 'disabled'}><b>강화</b><span>공격력 +1 · 최대 체력 +${st.cfg.upgradeHp || 1} · 행동권 ${uc} · ${left}회 남음</span></button>`;
-      if (pl.masterN > 0) items += `<button data-act="upgnow" data-s="rng" ${canUp ? '' : 'disabled'}><b>사거리 강화</b><span>방향을 골라 사거리 +1</span></button>`;
+      if (st.cfg.upgradeAction) items += `<button data-act="upgnow" data-s="both" ${canUp ? '' : 'disabled'}><b>강화</b><span>공격력 +1 · 최대 체력 +${st.cfg.upgradeHp || 1} · 행동권 ${uc} · ${left}회 남음</span></button>`;
+      if (st.cfg.upgradeAction && pl.masterN > 0) items += `<button data-act="upgnow" data-s="rng" ${canUp ? '' : 'disabled'}><b>사거리 강화</b><span>방향을 골라 사거리 +1</span></button>`;
       if (!p.king) items += `<button data-act="hold" data-pid="${p.id}"><b>${p.hold ? '제자리 해제' : '제자리 지키기'}</b><span>${p.hold ? '다시 자동으로 전진합니다' : '자동 이동을 멈춥니다(공격은 함)'}</span></button>`;
     }
     items += `<button data-act="ctxinfo"><b>정보 보기</b><span>공 ${e.atk} · 체 ${e.hp}/${e.maxHp} · 사거리 ${e.rng} · 이동 ${e.mv}</span></button>`;
@@ -1067,7 +1068,7 @@
     const f = S.lib || { g: 'all', t: 'all' };
     const groups = [['all', '전체'], ['chess', '체스'], ['robot', '로봇'], ['undead', '언데드'], ['neutral', '중립'], ['spell', '공용 주문'], ['hero', '영웅 전용'], ['token', '토큰·특수']];
     const types = [['all', '전체'], ['unit', '기물'], ['spell', '주문']];
-    const inGroup = (id, cd) => f.g === 'all' ? true : f.g === 'hero' ? !!cd.hero : f.g === 'token' ? !!cd.nodeck : f.g === 'spell' ? cd.type === 'spell' && !cd.hero && !cd.nodeck : (cd.race === f.g || (cd.type === 'spell' && cd.of && HEROES[cd.of].race === f.g));
+    const inGroup = (id, cd) => f.g === 'all' ? true : f.g === 'hero' ? !!cd.hero : f.g === 'token' ? !!cd.nodeck : f.g === 'spell' ? cd.type === 'spell' && !cd.hero && !cd.nodeck : (cd.race === f.g || (f.g === 'neutral' && cd.type === 'spell' && !cd.hero && !cd.nodeck && cd.up) || (cd.type === 'spell' && cd.of && HEROES[cd.of].race === f.g));
     const ids = Object.keys(CARDS).filter(id => id !== 'king').filter(id => { const cd = CARDS[id]; return inGroup(id, cd) && (f.t === 'all' || cd.type === f.t); })
       .sort((a, b) => (CARDS[a].nodeck ? 1 : 0) - (CARDS[b].nodeck ? 1 : 0) || cardCostIn(CARDS[a]) - cardCostIn(CARDS[b]) || CARDS[a].name.localeCompare(CARDS[b].name, 'ko'));
     const tab = (act, cur, [v, label]) => `<button class="btn sm${cur === v ? ' pri' : ''}" data-act="${act}" data-v="${v}" aria-pressed="${cur === v}">${label}</button>`;
@@ -1139,7 +1140,7 @@
         <li>턴을 마치면 <b>턴을 마친 쪽 기물만</b> 자동 행동합니다. 자동 진군은 최대 ${c.autoMoveMax ?? '이동거리'}칸이고, 더 멀리 가려면 '행동'을 씁니다.</li></ul>
       <h3>행동권으로 하는 일</h3><ul><li>카드 사용: 기물은 내 진영(뒤 3줄) 빈 칸에, 주문은 대상에. 쓴 카드는 버린 덱으로 갑니다(소멸 카드는 게임에서 빠짐).</li>
         <li>행동(${c.actionCost}): 내 기물 하나를 직접 이동·공격. 같은 기물은 한 턴에 한 번. 왕은 이것으로만 1칸 움직입니다.</li>
-        <li>강화(${c.upgradeCost})는 턴당 1회. 내 기물(왕 포함)의 공격력 +1, 최대 체력 +${c.upgradeHp || 1}이 오르고, 같은 카드를 다시 내도 유지됩니다. 숙련된 강화!를 쓰면 방향별 사거리 강화도 선택할 수 있습니다.</li>
+        ${c.upgradeAction ? `<li>강화(${c.upgradeCost})는 턴당 1회. 내 기물(왕 포함)의 공격력 +1, 최대 체력 +${c.upgradeHp || 1}이 오르고, 같은 카드를 다시 내도 유지됩니다.</li>` : ''}<li>강화 카드(중립 주문, 0~2코스트): 손질!·덧대기!·강화!·조준 강화!·연속 강화!·일제 강화!·과부하 강화!. 왕이 아닌 아군 기물을 영구히 키우며, 같은 카드를 다시 내도 강화가 남습니다. 링크봇 공유·숙련 보너스·견습 기사(두 번 받음)·강철 골렘(+1/+1 더)·떠돌이 대장장이(1장 뽑기)가 모두 강화 카드에 반응합니다.</li>
         <li>투자: 이번 턴 행동권 n을 넘기면 다음 턴 n+1을 더 받습니다. 보유 상한 ${c.apCap}. 화면 오른쪽 턴 종료 버튼 아래에 있습니다.</li>
         <li>기물을 우클릭하면 행동·강화·제자리 지키기를 바로 고릅니다. 제자리 지키기를 켠 기물은 자동 이동을 하지 않고, 사거리 안의 적만 공격합니다.</li></ul>
       <h3>자동 행동 (임시 규칙)</h3><ul><li>순서: 상대 진영에 가까운 기물부터, 같은 줄이면 왼쪽부터.</li>

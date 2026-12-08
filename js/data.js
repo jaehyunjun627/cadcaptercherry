@@ -19,6 +19,7 @@
     kingManualMove: 1,     // 왕은 '행동'으로만 1칸 이동
     autoMoveMax: 1,        // 턴 종료 자동 진군은 최대 이 칸 수(이동거리는 '행동'에 쓴다)
     placeRows: 1,          // 초기 배치는 양쪽 모두 뒤 이 줄 수
+    upgradeAction: false,  // 행동권으로 하는 기본 강화(영웅 능력). 끄면 강화는 강화 카드로만
     upgradeHp: 2,          // 기본 강화: 공격력 +1, 최대 체력 +이 값
     shrinkStart: 10,       // 이 라운드가 끝날 때 첫 축소
     suddenStart: 13,      // 이 라운드부터 서든데스: 공격력 ×suddenAtkMult, 턴을 마칠 때마다 그 쪽 왕 피해
@@ -43,7 +44,7 @@
     secondExtraDraw: ['후공 추가 시작 손패', 0, 3],
     autoMoveMax: ['자동 진군 칸 수', 0, 5],
     placeRows: ['초기 배치 줄 수', 1, 3],
-    upgradeHp: ['강화 시 최대 체력 증가', 1, 4],
+    upgradeHp: ['기본 강화 시 최대 체력 증가', 1, 4],
     apCap: ['보유 행동권 상한(투자 상한)', 3, 9],
     actionCost: ['행동 비용', 0, 3],
     upgradeCost: ['강화 비용', 0, 3],
@@ -83,7 +84,7 @@
     trumpeter: { name: '뿌뿌 나팔수', short: '팔', race: 'chess', type: 'unit', cost: 1, atk: 1, hp: 3, rng: 1, mv: 1, link: { hp: 1 }, deploy: 'pawnTok', text: '선언: 인접한 빈 칸에 통통 폰 1기(토큰)를 소환한다. 연결 보너스: 체력 +1' },
     guard:  { name: '철통 근위병', short: '근', race: 'chess', type: 'unit', cost: 1, atk: 2, hp: 5, rng: 1, mv: 1, link: { hp: 1 }, abil: ['guard'], text: '왕과 인접해 있으면 왕을 노린 공격을 대신 받는다. 연결 보너스: 체력 +1' },
     pawntok: { name: '통통 폰(토큰)', short: '폰', race: 'chess', type: 'unit', cost: 0, atk: 1, hp: 2, rng: 1, mv: 1, link: { hp: 1 }, token: true, nodeck: true, text: '뿌뿌 나팔수가 부른 토큰' },
-    queen:  { name: '퀸', short: '퀸', race: 'chess', type: 'unit', cost: 3, atk: 3, hp: 6, rng: 1, mv: 2, link: { atk: 1 }, abil: ['army'], hero: true, of: 'chessking', text: '체스 킹 전용. 필드의 다른 아군 체스 기물 하나당 공격력 +1, 체력 +1. 연결 보너스: 공격력 +1' },
+    queen:  { name: '퀸', short: '퀸', race: 'chess', type: 'unit', cost: 3, atk: 4, hp: 8, rng: 1, mv: 2, link: { atk: 1 }, abil: ['army'], hero: true, of: 'chessking', text: '체스 킹 전용. 필드의 다른 아군 체스 기물 하나당 공격력 +1, 체력 +1. 연결 보너스: 공격력 +1' },
     castling: { name: '캐슬링', type: 'spell', cost: 1, target: 'ownChess', hero: true, of: 'chessking', text: '왕과 아군 체스 기물의 위치를 바꾼다' },
 
     // ── 로봇 ── 주문·강화로 버티며 덱을 돌리고, 강화가 쌓이면 강해진다
@@ -91,7 +92,7 @@
     smashbot: { name: '와장창봇', short: '와', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 3, rng: 1, mv: 1, abil: ['multi3'], text: '공격할 때 사거리 안의 적을 셋까지 공격한다' },
     laserbot: { name: '레이저봇', short: '레', race: 'robot', type: 'unit', cost: 1, atk: 2, hp: 2, rng: 1, mv: 1, text: '능력 없음' },
     vroombot: { name: '부릉봇', short: '부', race: 'robot', type: 'unit', cost: 2, atk: 3, hp: 6, rng: 1, mv: 2, abil: ['charge'], text: '돌격: 이번 턴에 이동한 칸 수만큼 공격력 +1' },
-    spanner:  { name: '스패너봇', short: '스', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 3, rng: 1, mv: 1, deploy: 'spanner', text: '선언: 인접한 로봇 하나의 무작위 스탯 +1. 그랬다면 행동권 +1' },
+    spanner:  { name: '스패너봇', short: '스', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 3, rng: 1, mv: 1, deploy: 'spanner', text: '선언: 인접한 아군 로봇 하나를 강화(공격력 +1·최대 체력 +1)하고 행동권 +1' },
     battery:  { name: '건전지봇', short: '건', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 2, rng: 1, mv: 1, deploy: 'apUp', abil: ['deathDraw'], text: '선언: 행동권 +1. 유언: 카드 1장을 뽑는다' },
     boombot:  { name: '쾅쾅봇', short: '쾅', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 3, rng: 1, mv: 2, abil: ['deathBoom'], text: '유언: 인접한 모든 칸에 2 피해(아군 포함)' },
     magnet:   { name: '자석봇', short: '자', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 3, rng: 1, mv: 1, deploy: 'magnet', text: '선언: 3칸 안의 적 기물(왕 제외) 하나를 1칸 끌어온다' },
@@ -99,7 +100,7 @@
     shieldbot: { name: '방패봇', short: '방', race: 'robot', type: 'unit', cost: 2, atk: 2, hp: 7, rng: 1, mv: 1, abil: ['shield'], text: '인접한 아군 로봇이 받는 피해를 대신 받는다' },
     cannon:   { name: '대포봇', short: '대', race: 'robot', type: 'unit', cost: 2, atk: 3, hp: 5, rng: 2, mv: 0, text: '사거리 2. 이동하지 않는다' },
     spinbot:  { name: '빙글빙글봇', short: '빙', race: 'robot', type: 'unit', cost: 2, atk: 3, hp: 8, rng: 1, mv: 1, abil: ['cleave'], text: '공격할 때 인접한 적 모두에게 피해를 준다' },
-    masterup: { name: '숙련된 강화!', type: 'spell', cost: 'cfg', target: 'none', hero: true, of: 'engineer', mastery: true, text: '기술자 전용. 사거리 강화를 해금한다. 이번 턴 강화 횟수 +1, 내 다음 강화 비용은 1. 이번 게임에서 강화할 때마다 무작위 수치 +1을 N회 적용한다. 다시 쓰면 새 N을 적용한다' },
+    masterup: { name: '숙련된 강화!', type: 'spell', cost: 'cfg', target: 'none', hero: true, of: 'engineer', mastery: true, text: '기술자 전용. 이번 게임에서 강화할 때마다 무작위 수치(공격력·최대 체력·방향별 사거리) +1을 N회 더 적용한다. 다시 쓰면 새 N을 적용한다' },
 
     // ── 언데드 ── 토큰으로 길을 막고 피를 흘린 뒤, 죽은 만큼 커진 해골로 판을 잡는다
     skeleton: { name: '덜그럭 해골', short: '해', race: 'undead', type: 'unit', cost: 1, atk: 1, hp: 2, rng: 1, mv: 1, abil: ['deathSkull'], text: '유언: 적 왕 한 칸 뒤에 꼬마 해골을 소환한다' },
@@ -129,6 +130,17 @@
 
     // ── 중립 (모든 영웅) ──
     spearman: { name: '죽창맨', short: '창', race: 'neutral', type: 'unit', cost: 1, atk: 4, hp: 2, rng: 2, mv: 1, line12: true, text: '12시 방향 일직선 두 칸만 공격한다' },
+    squire:   { name: '견습 기사', short: '견', race: 'neutral', type: 'unit', cost: 1, atk: 1, hp: 3, rng: 1, mv: 1, abil: ['upTwice'], text: '강화를 받으면 같은 강화를 한 번 더 받는다' },
+    smith:    { name: '떠돌이 대장장이', short: '장', race: 'neutral', type: 'unit', cost: 1, atk: 1, hp: 3, rng: 1, mv: 1, abil: ['upDraw'], text: '아군을 강화할 때마다 카드 1장을 뽑는다(턴당 1번)' },
+    golem:    { name: '강철 골렘', short: '골', race: 'neutral', type: 'unit', cost: 2, atk: 2, hp: 5, rng: 1, mv: 1, abil: ['upHeavy'], text: '강화를 받을 때마다 공격력 +1, 최대 체력 +1을 더 받는다' },
+    // 강화 주문(중립): 아군 기물을 영구히 키운다. 모두 '강화'로 쳐서 링크봇 공유·숙련 보너스·견습 기사 등이 함께 터진다
+    tune:     { name: '손질!', type: 'spell', cost: 0, target: 'ownNonKing', up: { atk: 1 }, text: '강화: 왕이 아닌 아군 기물 하나 공격력 +1' },
+    patch:    { name: '덧대기!', type: 'spell', cost: 0, target: 'ownNonKing', up: { hp: 2 }, text: '강화: 왕이 아닌 아군 기물 하나 최대 체력 +2' },
+    boost:    { name: '강화!', type: 'spell', cost: 1, target: 'ownNonKing', up: { atk: 2, hp: 2 }, text: '강화: 왕이 아닌 아군 기물 하나 공격력 +2, 최대 체력 +2' },
+    scope:    { name: '조준 강화!', type: 'spell', cost: 1, target: 'ownNonKing', up: { rng: 1, hp: 1 }, text: '강화: 왕이 아닌 아군 기물 하나 사거리 +1(모든 방향), 최대 체력 +1' },
+    double:   { name: '연속 강화!', type: 'spell', cost: 1, target: 'ownNonKing', up: { atk: 1, hp: 1 }, upTimes: 2, text: '강화를 두 번: 왕이 아닌 아군 기물 하나 공격력 +1, 최대 체력 +1을 두 번 받는다' },
+    mass:     { name: '일제 강화!', type: 'spell', cost: 2, target: 'none', up: { atk: 1, hp: 1 }, upCount: 3, text: '강화: 왕이 아닌 아군 기물 무작위 셋(겹치지 않게) 공격력 +1, 최대 체력 +1' },
+    overload: { name: '과부하 강화!', type: 'spell', cost: 2, target: 'ownNonKing', up: { atk: 3, hp: 3 }, draw: 1, text: '강화: 왕이 아닌 아군 기물 하나 공격력 +3, 최대 체력 +3. 카드 1장을 뽑는다' },
     mercshield: { name: '떠돌이 방패병', short: '패', race: 'neutral', type: 'unit', cost: 1, atk: 1, hp: 5, rng: 1, mv: 1, abil: ['guard'], text: '왕과 인접해 있으면 왕을 노린 공격을 대신 받는다' },
     scout:    { name: '날쌘 척후병', short: '척', race: 'neutral', type: 'unit', cost: 1, atk: 2, hp: 3, rng: 1, mv: 2, abil: ['charge'], text: '돌격: 이번 턴에 이동한 칸 수만큼 공격력 +1' },
     medic:    { name: '돌팔이 의사', short: '의', race: 'neutral', type: 'unit', cost: 1, atk: 1, hp: 3, rng: 1, mv: 1, deploy: 'heal2', text: '선언: 인접한 아군 모두 체력 2 회복' },
@@ -148,22 +160,22 @@
       name: '체스 킹', race: 'chess', color: '#3b6fd8',
       kingLink: { atk: 1, hp: 1 },
       desc: '싼 체스 기물을 이어 붙여 빠르게 전개하고, 퀸으로 마무리한다. 이어진 체스 기물 하나당 왕이 공격력 +1, 체력 +1.',
-      deck: ['queen', 'pawn', 'pawn', 'knight', 'knight', 'trumpeter', 'trumpeter', 'banner', 'herald', 'bishop', 'castling', 'rally', 'gust', 'bone'],
+      deck: ['queen', 'pawn', 'pawn', 'knight', 'knight', 'trumpeter', 'trumpeter', 'banner', 'herald', 'bishop', 'castling', 'rally', 'tune', 'bone'],
     },
     engineer: {
       name: '기술자', race: 'robot', kingRace: null, color: '#d8902b',
       desc: '주문과 강화로 초반을 버티며 덱을 돌린다. 링크봇을 강화하면 모든 로봇(나중 로봇 포함)이 함께 강해지고, 숙련된 강화!가 쌓일수록 강화 한 번의 값이 커진다.',
-      deck: ['linkbot', 'masterup', 'battery', 'battery', 'spanner', 'spanner', 'smashbot', 'shieldbot', 'scrapbot', 'spinbot', 'gust', 'bone', 'whirl', 'fireball'],
+      deck: ['linkbot', 'masterup', 'battery', 'battery', 'spanner', 'spanner', 'smashbot', 'vroombot', 'laserbot', 'shieldbot', 'scrapbot', 'spinbot', 'tune', 'fireball'],
     },
     acrobat: {
       name: '해골 곡예사', race: 'undead', color: '#8a52c9',
       desc: '꼬마 해골로 길을 막고 피를 흘린 뒤, 죽은 아군만큼 커진 왕뼈 거인과 수레바퀴로 판을 잡는다.',
-      deck: ['skeleton', 'skeleton', 'summoner', 'summoner', 'tomb', 'rat', 'rat', 'bomb', 'giant', 'giant', 'digger', 'bonemage', 'harvest', 'wheel'],
+      deck: ['skeleton', 'skeleton', 'summoner', 'summoner', 'tomb', 'rat', 'rat', 'bomb', 'giant', 'giant', 'boost', 'bonemage', 'harvest', 'wheel'],
     },
     wanderer: {
       name: '떠돌이 대장', race: 'neutral', color: '#4f9a6a', anyRace: true, drawBonus: 1, king: { hp: 22 },
       desc: '종족을 가리지 않는다. 모든 종족의 일반 카드를 1장씩 섞어 쓰고(영웅 전용 제외), 매 턴 카드를 1장 더 뽑는다. 왕 체력 22.',
-      deck: ['mercshield', 'scout', 'medic', 'spearman', 'pawn', 'knight', 'skeleton', 'rat', 'smashbot', 'battery', 'recruit', 'rally', 'warband', 'bone'],
+      deck: ['mercshield', 'scout', 'squire', 'golem', 'smith', 'spearman', 'pawn', 'rat', 'battery', 'recruit', 'warband', 'scope', 'mass', 'bone'],
     },
   };
 

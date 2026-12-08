@@ -117,6 +117,7 @@
   const suddenDamage = st => st.cfg.suddenDmg + Math.max(0, st.round - st.cfg.suddenStart) * st.cfg.suddenInc;
   const upgradeCost = (st, side) => st.players[side].nextUpgradeOne ? 1 : st.cfg.upgradeCost;
   const upgradesLeft = (st, side) => {
+    if (!st.cfg.upgradeAction) return 0;
     const pl = st.players[side];
     return 1 + (pl.extraUpgrades || 0) - (pl.usedUpgrades || 0);
   };
@@ -339,7 +340,7 @@
     pl.baseAp = base;
     pl.ap = Math.min(st.cfg.apCap, base + pl.apBonus);
     pl.ap += pl.apGift || 0; pl.apGift = 0;
-    pl.apBonus = 0; pl.invested = 0; pl.usedUpgrades = 0; pl.extraUpgrades = 0; pl.unitsPlayed = 0;
+    pl.apBonus = 0; pl.invested = 0; pl.usedUpgrades = 0; pl.extraUpgrades = 0; pl.unitsPlayed = 0; pl.smithDrew = false;
     for (const p of st.pieces) if (p.side === side) { p.moved = 0; p.manual = false; }
     st.deadThisTurn = [];
     draw(st, side, base + (HEROES[pl.hero].drawBonus || 0));
@@ -760,10 +761,10 @@
     if (dep === 'spanner') {
       const rs = st.pieces.filter(q => q.side === side && q !== p && q.race === 'robot' && !q.king && hexDist(q, p) === 1);
       if (rs.length) {
-        const r = rs[Math.floor(rnd(st) * rs.length)], stt = ['atk', 'hp', 'rng'][Math.floor(rnd(st) * 3)], dd = Math.floor(rnd(st) * 6);
-        applyUpgradeTo(r, stt, 1, dd);
+        const r = rs.find(q => q.abil.includes('linkShare')) || rs[Math.floor(rnd(st) * rs.length)];
         st.players[side].ap += 1;
-        log(st, `선언: ${nameOf(st, r)} ${STAT_KO[stt]}${stt === 'rng' ? '(' + DIR_NAMES[dd] + ')' : ''} +1, 행동권 +1`);
+        log(st, '선언: 인접 로봇 강화, 행동권 +1');
+        upgradeUnit(st, r, { atk: 1, hp: 1 }, ev);
       }
     }
     if (dep === 'magnet') {
@@ -852,10 +853,18 @@
         }
         case 'masterup':
           pl.masterN = N;
-          pl.extraUpgrades = (pl.extraUpgrades || 0) + 1;
-          pl.nextUpgradeOne = true;
-          log(st, `사거리 강화 해금, 이번 턴 강화 횟수 +1, 다음 강화 비용 1. 이후 강화마다 무작위 스탯 +1을 ${N}회 적용`);
+          if (st.cfg.upgradeAction) { pl.extraUpgrades = (pl.extraUpgrades || 0) + 1; pl.nextUpgradeOne = true; }
+          log(st, `이후 강화마다 무작위 수치 +1을 ${N}회 더 적용`);
           break;
+        case 'tune': case 'patch': case 'boost': case 'scope': case 'double': case 'overload':
+          for (let i = 0; i < (cd.upTimes || 1) && st.pieces.includes(tgt); i++) upgradeUnit(st, tgt, cd.up, ev);
+          if (cd.draw) draw(st, side, cd.draw);
+          break;
+        case 'mass': {
+          const pool = st.pieces.filter(q => q.side === side && !q.king);
+          for (let i = 0; i < (cd.upCount || 3) && pool.length; i++) upgradeUnit(st, pool.splice(Math.floor(rnd(st) * pool.length), 1)[0], cd.up, ev);
+          break;
+        }
         case 'harvest': {
           kill(st, tgt, ev, 'harvest');
           const k = kingOf(st, side);
@@ -992,7 +1001,38 @@
     }
   }
   const STAT_KO = { atk: '공격력', hp: '최대 체력', rng: '사거리' };
+  // 강화(카드 효과): 기물 하나를 영구히 키운다. 링크봇 공유·숙련 보너스·강화 시너지 기물이 모두 여기서 터진다.
+  // gain = { atk, hp, rng } (rng는 모든 방향 사거리 +1)
+  function upgradeUnit(st, p, gain, ev) {
+    const pl = st.players[p.side], reps = p.abil.includes('upTwice') ? 2 : 1, parts = [];
+    for (let r = 0; r < reps; r++) {
+      const g = Object.assign({ atk: 0, hp: 0, rng: 0 }, gain);
+      if (p.abil.includes('upHeavy')) { g.atk++; g.hp++; }
+      for (let i = 0; i < g.atk; i++) applyUpgrade(st, p, 'atk');
+      for (let i = 0; i < g.hp; i++) applyUpgrade(st, p, 'hp');
+      for (let i = 0; i < g.rng; i++) for (let d = 0; d < 6; d++) applyUpgrade(st, p, 'rng', d);
+      const t = [];
+      if (g.atk) t.push('공격력 +' + g.atk);
+      if (g.hp) t.push('최대 체력 +' + g.hp);
+      if (g.rng) t.push('사거리 +' + g.rng);
+      for (let i = 0; i < (pl.masterN || 0); i++) {
+        const stat = ['atk', 'hp', 'rng'][Math.floor(rnd(st) * 3)], dir = stat === 'rng' ? Math.floor(rnd(st) * 6) : null;
+        applyUpgrade(st, p, stat, dir);
+        t.push('숙련 ' + STAT_KO[stat] + (dir === null ? '' : '(' + DIR_NAMES[dir] + ')') + ' +1');
+      }
+      parts.push(t.join(', '));
+    }
+    st.stats.upgrades[p.side]++;
+    let txt = `${nameOf(st, p)} 강화: ${parts.join(' / 한 번 더: ')}`;
+    if (p.abil.includes('linkShare')) txt += st.cfg.linkShareRange ? ` → ${st.cfg.linkShareRange}칸 안의 로봇에 공유` : ' → 모든 로봇에 공유';
+    log(st, txt);
+    ev.push({ k: 'upgrade', pid: p.id, at: { c: p.c, d: p.d } });
+    if (!pl.smithDrew && st.pieces.some(q => q.side === p.side && q.abil.includes('upDraw'))) {
+      pl.smithDrew = true; draw(st, p.side, 1); log(st, '떠돌이 대장장이: 카드 1장을 뽑음');
+    }
+  }
   function doUpgrade(st, side, pl, a, ev) {
+    if (!st.cfg.upgradeAction) return '강화는 강화 카드로만 할 수 있습니다';
     const p = pieceById(st, a.pid);
     if (!p || p.side !== side) return '내 기물을 고르세요';
     if (upgradesLeft(st, side) <= 0) return '이번 턴에 강화 횟수를 모두 썼습니다';
@@ -1047,7 +1087,7 @@
     DECK_RULES: DATA.DECK_RULES, poolFor: DATA.poolFor, deckLimit: DATA.deckLimit, validateDeck: DATA.validateDeck,
     other, key, inGrid, valid, dirVec, hexDist, depth, ring, sectors,
     newGame, apply, check, preview, eff, inRange, enemiesInRange, reachable, attackablesFrom,
-    _endRound: endRound, targetsFor, kingBase, unitCells, placementRows, cardCost, upgradeCost, upgradesLeft, inSudden, suddenDamage, pieceAt, pieceById, kingOf, nameOf, heroName, sideName, clone, linkCount, manualMoveRange,
+    _endRound: endRound, upgradeUnit, targetsFor, kingBase, unitCells, placementRows, cardCost, upgradeCost, upgradesLeft, inSudden, suddenDamage, pieceAt, pieceById, kingOf, nameOf, heroName, sideName, clone, linkCount, manualMoveRange,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = ENGINE;
   else root.CC = ENGINE;

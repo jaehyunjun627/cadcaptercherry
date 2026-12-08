@@ -11,6 +11,7 @@ function blank(heroA = 'chessking', heroB = 'engineer') {
   for (const s of ['A', 'B']) { st.players[s].hand = []; st.players[s].turn = 3; st.players[s].ap = 9; }
   st.pieces = st.pieces.filter(p => p.king);
   st.trees = {}; st.traps = [];
+  st.cfg.upgradeAction = true; // 기본 강화 행동(옵션 규칙) 테스트용. 새 규칙 테스트에서는 끈다
   return st;
 }
 function put(st, side, id, c, d) {
@@ -32,7 +33,7 @@ const hpOf = (st, p) => CC.eff(st, p).hp;
     ok(cards.length === 14 && !CC.validateDeck(hero, cards), hero + ' 추천 덱은 뽑기 카드 14장');
     ok(CC.poolFor(hero).includes('spearman') && CC.poolFor(hero).includes('wallup'), hero + ' 중립 카드 사용 가능');
   }
-  ok(CC.validateDeck('chessking', replace('gust', 'bone'))?.includes('1장까지'), '같은 주문 2장은 거부');
+  ok(CC.validateDeck('chessking', replace('tune', 'bone'))?.includes('1장까지'), '같은 주문 2장은 거부');
   ok(CC.validateDeck('chessking', replace('pawn', 'bishop'))?.includes('2장까지'), '같은 기물 3장은 거부');
   ok(CC.validateDeck('chessking', replace('pawn', 'queen'))?.includes('1장까지'), '같은 영웅 전용 기물 2장은 거부');
   ok(CC.validateDeck('chessking', replace('pawn', 'king'))?.includes('쓸 수 없습니다'), '왕은 고정 슬롯이며 뽑기 카드로 넣을 수 없음');
@@ -155,7 +156,7 @@ for (const first of ['A', 'B']) {
   const before = (p => p.atk + p.hp + p.dir.reduce((a, b) => a + b, 0))(st.pieces.find(p => p.card === 'laserbot'));
   CC.apply(st, 'A', { t: 'play', uid, c: 2, d: 12 });
   const lb = st.pieces.find(p => p.card === 'laserbot');
-  ok(lb.atk + lb.hp + lb.dir.reduce((a, b) => a + b, 0) === before + 1, '스패너봇 선언: 인접 로봇 스탯 +1');
+  ok(lb.atk + lb.hp + lb.dir.reduce((a, b) => a + b, 0) === before + 2, '스패너봇 선언: 인접 로봇 강화(공 +1·체 +1)');
 }
 {
   const st2 = blank('engineer', 'chessking');
@@ -680,6 +681,36 @@ for (const linkbotFuture of [true, false]) {
   const a = put(w, 'A', 'scout', 2, 12), b = put(w, 'A', 'pawn', 6, 12);
   CC.apply(w, 'A', { t: 'play', uid: give(w, 'A', 'warband') });
   ok(a.atk === CC.CARDS.scout.atk + 1 && b.hp === CC.CARDS.pawn.hp + 1 && CC.kingOf(w, 'A').atk === 3, '용병단 함성!: 왕을 뺀 아군 모두 +1/+1');
+}
+// ── 강화 카드(기본 강화 행동 없음) ──
+{
+  const st = blank('wanderer', 'engineer'); st.cfg.upgradeAction = false;
+  const sc = put(st, 'A', 'scout', 2, 12), sq = put(st, 'A', 'squire', 6, 12), gl = put(st, 'A', 'golem', 4, 12);
+  ok(!CC.apply(st, 'A', { t: 'upgrade', pid: sc.id }).ok && CC.upgradesLeft(st, 'A') === 0, '기본 강화 행동은 꺼져 있음');
+  const ap0 = st.players.A.ap;
+  ok(CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'tune'), pid: sc.id }).ok && sc.atk === CC.CARDS.scout.atk + 1 && st.players.A.ap === ap0, '손질!(0코): 공격력 +1');
+  CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'boost'), pid: sq.id });
+  ok(sq.atk === CC.CARDS.squire.atk + 4 && sq.hp === CC.CARDS.squire.hp + 4, '견습 기사: 강화! 를 두 번 받음(+4/+4)');
+  CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'patch'), pid: gl.id });
+  ok(gl.atk === CC.CARDS.golem.atk + 1 && gl.hp === CC.CARDS.golem.hp + 3, '강철 골렘: 덧대기!에 공 +1·체 +1 더');
+  CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'scope'), pid: sc.id });
+  ok(sc.dir.every(v => v === 1), '조준 강화!: 모든 방향 사거리 +1');
+  const before = [sc, sq, gl].map(p => p.atk);
+  CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'mass') });
+  ok([sc, sq, gl].every((p, i) => p.atk > before[i]), '일제 강화!: 아군 셋 모두 강화');
+  const sm = put(st, 'A', 'smith', 0, 14), h0 = st.players.A.hand.length;
+  CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'tune'), pid: sc.id });
+  CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'tune'), pid: sc.id });
+  ok(st.players.A.hand.length === h0 + 1 && alive(st, sm), '떠돌이 대장장이: 강화하면 1장(턴당 1번)');
+}
+{
+  // 링크봇 + 연속 강화! + 숙련: 강화 두 번, 매번 숙련 보너스, 모든 로봇에 공유
+  const st = blank('engineer', 'chessking'); st.cfg.upgradeAction = false;
+  const lb = put(st, 'A', 'linkbot', 4, 12), r = put(st, 'A', 'laserbot', 8, 12);
+  CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'masterup') });
+  CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'double'), pid: lb.id });
+  const e = CC.eff(st, r), gained = e.atk - CC.CARDS.laserbot.atk + e.maxHp - CC.CARDS.laserbot.hp + e.dir.reduce((a, b) => a + b, 0);
+  ok(st.stats.upgrades.A === 2 && gained === 6, '링크봇 연속 강화!: 강화 2번 × (공 +1·체 +1 + 숙련 1) 이 다른 로봇에 공유 (' + gained + ')');
 }
 console.log(`\n${pass} 통과 · ${fail} 실패`);
 process.exit(fail ? 1 : 0);

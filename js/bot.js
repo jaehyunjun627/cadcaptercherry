@@ -68,6 +68,7 @@
     }
 
     const mu = has('masterup');
+    if (mu && !cfg.upgradeAction && ap >= mu.cost) return { t: 'play', uid: mu.uid };
     if (mu && ap >= mu.cost + 1) return { t: 'play', uid: mu.uid };
     const coin0 = hand.find(h => h.id === 'coin');
     if (mu && coin0 && ap === mu.cost) return { t: 'play', uid: coin0.uid };
@@ -78,6 +79,20 @@
     const fighting = targets.find(p => st.pieces.some(q => q.side !== side && CC.hexDist(p, q) <= 2));
     if (canUpgrade && ap >= 2 && fighting) return { t: 'upgrade', pid: fighting.id };
 
+    // 4.5) 강화 카드: 강화를 잘 받는 기물(링크봇·견습 기사·강철 골렘) > 싸우는 기물 > 적 왕에 가까운 기물
+    const upPool = own.filter(p => !p.king && !p.abil.includes('noAct'));
+    const robots = own.filter(p => p.race === 'robot' && !p.king).length;
+    const upScore = p => (p.abil.includes('linkShare') ? 6 + robots * 2 : 0) + (p.abil.includes('upTwice') ? 6 : 0) + (p.abil.includes('upHeavy') ? 4 : 0) + (p.card === 'queen' ? 4 : 0) +
+      (st.pieces.some(q => q.side !== side && CC.hexDist(p, q) <= 2) ? 3 : 0) - (p.token ? 2 : 0) + CC.eff(st, p).atk * 0.3 - (enKing ? CC.hexDist(p, enKing) * 0.1 : 0);
+    const upTarget = upPool.slice().sort((a, b) => upScore(b) - upScore(a))[0];
+    const upCards = hand.filter(h => h.cd.type === 'spell' && h.cd.up && h.cost <= ap);
+    if (upTarget && upCards.length) {
+      const free = upCards.find(h => h.cost === 0 && h.id !== 'mass');
+      if (free) return { t: 'play', uid: free.uid, pid: upTarget.id };
+      const big = upScore(upTarget) >= 6 || !hand.some(h => h.cd.type === 'unit' && h.cost <= ap) || ap >= 3;
+      const pick = upCards.filter(h => h.id !== 'mass' || upPool.length >= 3).sort((a, b) => b.cost - a.cost)[0];
+      if (big && pick) return pick.id === 'mass' ? { t: 'play', uid: pick.uid } : { t: 'play', uid: pick.uid, pid: upTarget.id };
+    }
     // 5) 주문
     const quake = has('quake');
     if (quake) {
