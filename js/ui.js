@@ -296,6 +296,21 @@
       `<circle cx="${f(x)}" cy="${f(y - 0.36)}" r="0.36" fill="#4c9c43"/>` +
       `<circle cx="${f(x - 0.1)}" cy="${f(y - 0.48)}" r="0.14" fill="#8fd07a" opacity="0.7"/></g>`;
   }
+  // 보드 위 라운드 띠: 지금 라운드, 맵 축소, 서든데스
+  function roundBarHtml(st) {
+    const r = st.round, c = st.cfg, play = st.phase === 'play' || st.phase === 'over';
+    const marked = Object.keys(st.marked || {}).length > 0;
+    let shrink;
+    if (marked) shrink = `<span class="rb hot">이번 라운드가 끝나면 맵 축소 · 깜빡이는 칸이 사라집니다</span>`;
+    else if (r < c.shrinkStart) shrink = `<span class="rb">맵 축소 <b>${c.shrinkStart}R</b> 끝부터${play ? ` · ${c.shrinkStart - r}라운드 남음` : ''}</span>`;
+    else shrink = `<span class="rb">맵 축소 끝</span>`;
+    let sudden;
+    if (play && CC.inSudden(st)) sudden = `<span class="rb sd">서든데스 · 공격력 ×${c.suddenAtkMult} · 턴을 마치면 내 왕 -${CC.suddenDamage(st)}</span>`;
+    else if (play && r + 1 === c.suddenStart) sudden = `<span class="rb sd soon">다음 라운드 서든데스</span>`;
+    else sudden = `<span class="rb">서든데스 <b>${c.suddenStart}R</b>부터</span>`;
+    return `<div class="roundbar"><span class="rnum"><b>${r}</b>라운드</span>${shrink}${sudden}</div>`;
+  }
+
   function boardSvg(st, view, opt) {
     opt = opt || {};
     const P = projector(view);
@@ -318,6 +333,11 @@
     }
     if (opt.showLast && st.lastEvents && st.lastEvents.length) s += evSvg(st, P, st.lastEvents, 'last');
     for (const p of st.pieces) s += pieceSvg(st, P, p, view);
+    if (opt.id !== 'art') for (const k of new Set([...Object.keys(st.marked || {}), ...Object.keys(st.treeMarked || {})])) {
+      if (st.removed[k]) continue;
+      const [c, d] = k.split(',').map(Number), [x, y] = P(c, d);
+      s += `<polygon class="doom" points="${hexPts(x, y, 0.93)}"/>`;
+    }
     for (const p of st.pieces) {
       const [x, y] = P(p.c, p.d);
       if (hl.sel === p.id) s += `<polygon class="hl sel" points="${hexPts(x, y, 0.92)}"/>`;
@@ -687,7 +707,6 @@
     const rb = pl.rb; if (rb.atk || rb.hp || rb.dir.some(x => x)) extra.push(`로봇 공유 <b>공+${rb.atk} 체+${rb.hp}${rb.dir.some(x => x) ? ' 사거리↑' : ''}</b>`);
     return `<div class="bar"><div class="who"><span style="display:flex;align-items:center;gap:8px"><span class="dot ${side}"></span><b>${esc(HEROES[pl.hero].name)}</b><span class="sub">${whoTag(side)} · ${side === 'A' ? '아래' : '위'}${st.first === side ? ' · 선공' : ''}</span></span>${active ? '<span class="turnbadge">차례</span>' : ''}</div>
       <div class="kv"><span>왕 체력 <b>${Math.max(0, ke.hp)}/${ke.maxHp}</b></span><span>공 <b>${k ? CC.eff(st, k).atk : 0}</b></span></div>
-      <div class="hpbar"><i style="width:${Math.max(0, Math.min(100, 100 * ke.hp / ke.maxHp))}%"></i></div>
       <div class="kv"><span>행동권 <b>${pl.ap}</b>${pl.apBonus ? ` (다음 +${pl.apBonus})` : ''}</span><span>손패 <b>${pl.hand.length}</b></span><span>덱 <b>${pl.deck.length}</b></span><span>버림 <b>${(pl.discard || []).length}</b></span>${pl.exhausted.length ? `<span>소멸 <b>${pl.exhausted.length}</b></span>` : ''}${extra.map(x => `<span>${x}</span>`).join('')}</div></div>`;
   }
 
@@ -718,6 +737,7 @@
   }
 
   // ── 카드 앞면(손패·배치 툴팁·덱 보기 공용) ──
+  const SWORD_SVG = '<svg class="sw" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 2.5l-1 4.2L9 17.2l-2.2-2.2L17.3 4.5z" fill="#e9eef5" stroke="#120c16" stroke-width="1.2" stroke-linejoin="round"/><path d="M4.2 13.8l6 6M6 18l-2.6 2.6" stroke="#120c16" stroke-width="2.6" stroke-linecap="round"/><path d="M4.2 13.8l6 6" stroke="#c9932b" stroke-width="1.4" stroke-linecap="round"/></svg>';
   const SPELL_GLYPH = { castling: '⇄', masterup: '⚙', harvest: '☽', wheel: '◎', gust: '➶', bone: '✖', quake: '≋', fireball: '✹', whirl: '↻', sweep: '✦', wallup: '▦', spike: '▲', coin: '●' };
   const KW_RE = /(연결 보너스|선언|유언|숙련|돌격|추모|흡수|토큰)(?=[:. ]|$)/g;
   const kwText = t => esc(t).replace(KW_RE, '<b class="kw">$1</b>');
@@ -736,24 +756,25 @@
     const cls = ['card', 'f-' + cardFrame(cd), cd.type === 'spell' ? 'spell' : 'unit'];
     for (const k of ['on', 'no', 'mull', 'can']) if (opt[k]) cls.push(k);
     if (opt.cls) cls.push(opt.cls);
-    let stats = '';
+    const race = cd.type === 'unit' ? RACE_KO[cd.race] : '주문';
+    let bot, extra = '';
     if (cd.type === 'unit') {
       const atk = cd.atk + up('atk'), hp = cd.hp + up('hp');
       const dirs = CC.DIR_NAMES.map((name, i) => { const b = (saved?.dir[i] || 0) + (shared?.dir[i] || 0); return b ? name + '+' + b : ''; }).filter(Boolean).join(' ');
-      stats = `<span class="cbot"><span class="catk${up('atk') ? ' up' : ''}" title="공격력"><i>${atk}</i></span>
-        <span class="cmv"><span title="사거리">사거리 <b>${cd.rng}</b></span><span title="이동">이동 <b>${cd.mv}</b></span>${dirs ? `<span class="cdir">${esc(dirs)}</span>` : ''}</span>
-        <span class="chp${up('hp') ? ' up' : ''}" title="체력"><i>${hp}</i></span></span>`;
-    }
-    const type = cd.type === 'unit' ? `${RACE_KO[cd.race]} · 기물` : (cd.of ? HEROES[cd.of].name + ' · 주문' : '주문');
+      if (dirs) extra = `<span class="cdir">사거리 강화 ${esc(dirs)}</span>`;
+      bot = `<span class="catk${up('atk') ? ' up' : ''}" title="공격력 ${atk}">${SWORD_SVG}<i>${atk}</i></span>
+        <span class="cmv" title="사거리 ${cd.rng} · 이동 ${cd.mv}">사거리 <b>${cd.rng}</b> · 이동 <b>${cd.mv}</b></span>
+        <span class="chp${up('hp') ? ' up' : ''}" title="체력 ${hp}"><i>${hp}</i></span>`;
+    } else bot = `<span class="cmv">${cd.of ? esc(HEROES[cd.of].name) + ' 주문' : '공용 주문'}</span>`;
     const tag = opt.tag || 'button';
     return `<${tag} class="${cls.join(' ')}"${opt.attrs || ''}${opt.style ? ` style="${opt.style}"` : ''}>
-      <span class="cgem${cost < base ? ' down' : cost > base ? ' upc' : ''}" title="비용(행동권)"><i>${cost}</i></span>
-      ${cd.hero ? '<span class="chero" title="영웅 전용 카드">영웅</span>' : ''}
+      <span class="cgem${cost < base ? ' down' : cost > base ? ' upc' : ''}" title="비용(행동권) ${cost}"><i>${cost}</i></span>
+      ${cd.hero ? '<span class="chero" title="영웅 전용 카드">영웅</span>' : ''}${opt.count ? `<span class="ccount">×${opt.count}</span>` : ''}
       <span class="cart">${ic ? `<img src="${ic}" alt="">` : `<span class="glyph" aria-hidden="true">${SPELL_GLYPH[card.id] || '✧'}</span>`}${cd.mastery ? `<span class="cn">N=${N}</span>` : ''}</span>
       <span class="nm">${esc(cd.name)}</span>
-      <span class="tp">${esc(type)}</span>
-      <span class="tx"><span>${kwText(cd.text)}</span>${opt.note ? `<span class="note">${esc(opt.note)}</span>` : ''}</span>
-      ${stats}</${tag}>`;
+      <span class="tp">${esc(race)}${cd.type === 'unit' ? ' 기물' : ''}</span>
+      <span class="tx"><span>${kwText(cd.text)}</span>${extra}${opt.note ? `<span class="note">${esc(opt.note)}</span>` : ''}</span>
+      <span class="cbot">${bot}</span></${tag}>`;
   }
 
   function cardHtml(card, side, opt) {
@@ -807,10 +828,15 @@
     const pd = S.pending;
     if (st.phase === 'place' && canAct()) {
       const left = st.cfg.placeBudget - pl.placeSpent;
-      const seen = new Set();
-      const units = pl.deck.filter(x => CARDS[x.id].type === 'unit' && CARDS[x.id].cost <= left && !seen.has(x.id) && seen.add(x.id));
-      controls = `<div class="bar"><div class="who"><b>초기 배치</b><span class="sub">남은 비용 ${left}</span></div><div class="decklist">` +
-        (units.length ? units.map(x => `<button class="btn sm ptipwrap${pd && pd.uid === x.uid ? ' pri' : ''}" data-act="placepick" data-uid="${esc(x.uid)}" aria-describedby="ptip-${esc(x.uid)}">${esc(CARDS[x.id].name)} (${CARDS[x.id].cost})${cardTipHtml(x, me, 'ptip-' + x.uid)}</button>`).join('') : '<span class="sub">더 놓을 수 있는 기물이 없습니다.</span>') +
+      const cnt = {}, units = [];
+      for (const x of pl.deck) if (CARDS[x.id].type === 'unit') { if (!cnt[x.id]) units.push(x); cnt[x.id] = (cnt[x.id] || 0) + 1; }
+      units.sort((a, b) => CARDS[a.id].cost - CARDS[b.id].cost || CARDS[a.id].name.localeCompare(CARDS[b.id].name, 'ko'));
+      const pick = x => {
+        const ok = CARDS[x.id].cost <= left, on = pd && pd.uid === x.uid;
+        return `<button class="pick ptipwrap" data-act="placepick" data-uid="${esc(x.uid)}" aria-describedby="ptip-${esc(x.uid)}" aria-label="${esc(CARDS[x.id].name)} 비용 ${CARDS[x.id].cost}" ${ok ? '' : 'disabled'}>${cardFace(x, me, { tag: 'span', cls: 'mini', on, no: !ok, can: ok && !on, count: cnt[x.id] > 1 ? cnt[x.id] : 0 })}${cardTipHtml(x, me, 'ptip-' + x.uid)}</button>`;
+      };
+      controls = `<div class="bar placebar"><div class="who"><b>초기 배치</b><span class="sub">카드를 고른 뒤 보드의 빛나는 칸을 누르세요 · 남은 비용 <b>${left}</b></span></div><div class="picklist">` +
+        (units.length ? units.map(pick).join('') : '<span class="sub">덱에 기물이 없습니다.</span>') +
         `</div><div class="actions"><button class="btn pri" data-act="placedone">배치 완료</button></div></div>`;
     } else if (st.phase === 'mulligan' && canAct()) {
       controls = `<div class="actions"><button class="btn pri" data-act="mulligan">${S.mull.size ? S.mull.size + '장 바꾸고 확정' : '그대로 확정'}</button></div>`;
@@ -847,14 +873,13 @@
     app.innerHTML = `<div class="game">
       <div class="col left">${barHtml(foe)}${barHtml(me)}${infoHtml()}</div>
       <div class="center">
-        <div class="status"><span class="msg${S.msgErr ? ' err' : ''}">${esc(msg)}</span>${netWarn}${st.phase === 'play' && CC.inSudden(st) ? `<span class="sudden">서든데스 · 공격력 ×${st.cfg.suddenAtkMult} · 턴을 마치면 내 왕 -${CC.suddenDamage(st)}</span>` : st.phase === 'play' && st.round + 1 === st.cfg.suddenStart ? `<span class="sudden soon">다음 라운드 서든데스</span>` : ''}<div class="timer hide" id="timer"><span>-</span><div class="t"><i></i></div></div></div>
-        <div class="boardwrap" id="bwrap">${boardSvg(st, view, { hl, compass, preview, showLast: S.showLast })}</div>
+        <div class="status"><span class="msg${S.msgErr ? ' err' : ''}">${esc(msg)}</span>${netWarn}<div class="timer hide" id="timer"><span>-</span><div class="t"><i></i></div></div></div>
+        <div class="boardwrap" id="bwrap">${roundBarHtml(st)}${boardSvg(st, view, { hl, compass, preview, showLast: S.showLast })}</div>
         <div class="toggles">
           <label><input type="checkbox" data-tg="showPreview" ${S.showPreview ? 'checked' : ''}> 턴 종료 미리보기</label>
           <label><input type="checkbox" data-tg="showLast" ${S.showLast ? 'checked' : ''}> 직전 결과</label>
           <label><input type="checkbox" data-tg="showRange" ${S.showRange ? 'checked' : ''}> 선택 기물 사거리</label>
-          <span class="legend"><span><i style="background:#14315f"></i>이번 턴 끝 예상</span><span><i style="background:#ff8a3d"></i>직전 결과</span><span><i style="background:#e9795f"></i>다음 축소·부서질 나무</span><span><b style="color:#f6b83c">◆</b>공격 <b style="color:#e0384f">♥</b>체력 · 초록=강화, 노랑=다침</span></span>
-          <span class="sub">${st.round}라운드 · 축소 ${st.cfg.shrinkStart}R · 서든데스 ${st.cfg.suddenStart}R</span>
+          <span class="legend"><span><i style="background:#14315f"></i>이번 턴 끝 예상</span><span><i style="background:#ff8a3d"></i>직전 결과</span><span><i style="background:#ffb03a"></i>깜빡이는 칸: 다음 축소·부서질 나무</span><span><b style="color:#f6b83c">◆</b>공격 <b style="color:#e0384f">♥</b>체력 · 초록=강화, 노랑=다침</span></span>
         </div>
         ${controls}${handHtml}${actions}
       </div>
