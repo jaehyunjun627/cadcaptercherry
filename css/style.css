@@ -176,3 +176,10 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .drow .dicon{width:40px;height:40px;image-rendering:pixelated}
 .status .sudden{background:#7a1630;color:#fff;border-radius:10px;padding:4px 10px;font-size:14px;white-space:nowrap}
 .status .sudden.soon{background:#5a3a10}
+
+/* 초기 배치 버튼 툴팁 */
+.ptipwrap{position:relative}
+.ptip{display:none;position:absolute;left:0;bottom:calc(100% + 10px);width:190px;min-height:0;z-index:30;pointer-events:none;font-weight:400;box-shadow:0 10px 28px #0008;white-space:normal}
+.ptipwrap:hover .ptip,.ptipwrap:focus-visible .ptip{display:flex}
+.ptip .cost{top:-8px;left:-8px}
+@media (hover:none){.ptipwrap:hover .ptip{display:none}}

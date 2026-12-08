@@ -736,6 +736,20 @@
       <span class="tx">${esc(cd.text)}</span></button>`;
   }
 
+  // 초기 배치 버튼에 마우스를 올리면 뜨는 카드 설명(손패 카드와 같은 모양)
+  function cardTipHtml(card, side, id) {
+    const st = S.st, cd = CARDS[card.id], pl = st.players[side];
+    const saved = pl.cardUpgrades?.[card.uid], shared = cd.race === 'robot' ? pl.rb : null;
+    const atk = cd.atk + (saved?.atk || 0) + (shared?.atk || 0), hp = cd.hp + (saved?.hp || 0) + (shared?.hp || 0);
+    const ic = iconOf(card.id);
+    return `<span class="card ptip" role="tooltip" id="${esc(id)}"><span class="cost">${CC.cardCost(st, cd)}</span>
+      <span class="nm">${esc(cd.name)}</span>
+      <span class="tp">${RACE_KO[cd.race]} 기물${cd.hero ? ' · <b class="hero">영웅 전용</b>' : ''}</span>
+      ${ic ? `<span class="cart"><img src="${ic}" alt=""></span>` : ''}
+      <span class="st"><span>공 ${atk}</span><span>체 ${hp}</span><span>사 ${cd.rng}</span><span>이 ${cd.mv}</span></span>
+      <span class="tx">${esc(cd.text)}</span>${cd.deploy ? '<span class="tp">초기 배치에서는 선언 효과가 발동하지 않습니다.</span>' : ''}</span>`;
+  }
+
   function hintText() {
     const st = S.st, pd = S.pending;
     if (st.phase === 'over') return '게임이 끝났습니다.';
@@ -780,7 +794,7 @@
       const seen = new Set();
       const units = pl.deck.filter(x => CARDS[x.id].type === 'unit' && CARDS[x.id].cost <= left && !seen.has(x.id) && seen.add(x.id));
       controls = `<div class="bar"><div class="who"><b>초기 배치</b><span class="sub">남은 비용 ${left}</span></div><div class="decklist">` +
-        (units.length ? units.map(x => `<button class="btn sm${pd && pd.uid === x.uid ? ' pri' : ''}" data-act="placepick" data-uid="${esc(x.uid)}">${esc(CARDS[x.id].name)} (${CARDS[x.id].cost})</button>`).join('') : '<span class="sub">더 놓을 수 있는 기물이 없습니다.</span>') +
+        (units.length ? units.map(x => `<button class="btn sm ptipwrap${pd && pd.uid === x.uid ? ' pri' : ''}" data-act="placepick" data-uid="${esc(x.uid)}" aria-describedby="ptip-${esc(x.uid)}">${esc(CARDS[x.id].name)} (${CARDS[x.id].cost})${cardTipHtml(x, me, 'ptip-' + x.uid)}</button>`).join('') : '<span class="sub">더 놓을 수 있는 기물이 없습니다.</span>') +
         `</div><div class="actions"><button class="btn pri" data-act="placedone">배치 완료</button></div></div>`;
     } else if (st.phase === 'mulligan' && canAct()) {
       controls = `<div class="actions"><button class="btn pri" data-act="mulligan">${S.mull.size ? S.mull.size + '장 바꾸고 확정' : '그대로 확정'}</button></div>`;
