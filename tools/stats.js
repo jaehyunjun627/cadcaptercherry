@@ -31,7 +31,7 @@ function play(hA, dA, hB, dB, seed) {
 
 // 규칙에 맞는 무작위 덱
 function randomDeck(hero, rnd) {
-  const copies = CC.poolFor(hero).flatMap(id => Array(CC.deckLimit(id)).fill(id));
+  const copies = CC.poolFor(hero).flatMap(id => Array(CC.deckLimit(id, hero)).fill(id));
   const deck = [];
   while (deck.length < DECK_RULES.drawSize) {
     deck.push(copies.splice(Math.floor(rnd() * copies.length), 1)[0]);

@@ -301,8 +301,12 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 @keyframes endGlow{from{box-shadow:0 6px 16px #0009,0 0 0 0 #f2c14e00}to{box-shadow:0 6px 16px #0009,0 0 18px 4px #f2c14eaa}}
 .sidebox .ap{margin:0}
 .apnote{font-size:13px;color:var(--mute);text-align:center}.apnote b{color:var(--gold)}
-.inv{display:flex;flex-direction:column;gap:4px}
-.inv .btn{min-height:30px;font-size:12px;padding:4px 10px}
+.inv{display:flex;flex-direction:column;gap:5px;background:#30233ae8;border:1px solid var(--gold);border-radius:12px;padding:8px;width:158px}
+.invh{font:16px "Do Hyeon",sans-serif;color:var(--gold);display:grid;gap:1px}
+.invh span{font:11.5px/1.3 "Noto Sans KR",sans-serif;color:var(--mute)}
+.invbtn{min-height:34px;border-radius:9px;border:1px solid #f2c14e88;background:#f2c14e1f;color:var(--ink);font-size:12.5px;padding:4px 8px}
+.invbtn b{color:var(--gold)}
+.invbtn:hover{background:#f2c14e3a}
 /* 아래: 뽑을 덱·버린 덱 */
 .pilebox .pile{position:absolute;z-index:11;bottom:8px;padding:0}
 .pilebox .p-deck{left:14px}.pilebox .p-discard{right:14px}
@@ -335,8 +339,26 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   .sidebox{z-index:13;top:calc(100% - var(--bot) - 2px);bottom:auto;transform:none;right:8px;flex-direction:row-reverse;align-items:center;gap:6px;max-width:220px}
   .sidebox .ap{display:none}
   .endbtn{width:62px;height:62px;font-size:15px}
-  .sidebox .inv{display:none}
+  .sidebox .inv{width:auto;max-width:150px;padding:5px}.sidebox .invh span{display:none}.invbtn{min-height:30px;font-size:11px}
   .stage .hand{left:52px;right:52px}
   .pilebox .p-deck{left:4px}.pilebox .p-discard{right:4px}
   .ppop{width:min(260px,80vw)}
 }
+/* 기물 우클릭 메뉴 */
+.ctxmenu{position:absolute;z-index:40;visibility:hidden;min-width:220px;max-width:280px;background:#241a2bf7;border:1px solid var(--gold);border-radius:12px;padding:6px;box-shadow:0 14px 30px #000b;display:grid;gap:2px}
+.ctxmenu .ctxh{display:flex;align-items:center;gap:7px;padding:6px 8px 7px;font:17px "Do Hyeon",sans-serif;border-bottom:1px solid var(--line);margin-bottom:3px}
+.ctxmenu button{display:grid;gap:1px;text-align:left;background:none;border:0;border-radius:8px;padding:7px 10px;color:var(--ink);min-height:40px}
+.ctxmenu button:hover:not(:disabled),.ctxmenu button:focus-visible{background:#ffffff16}
+.ctxmenu button:disabled{opacity:.4;cursor:default}
+.ctxmenu button b{font-size:14.5px}
+.ctxmenu button span{font-size:12px;color:var(--mute)}
+.ppop .hint{font-size:12px;opacity:.8}
+/* 카드 라이브러리 */
+.libmodal{max-width:1100px}
+.libtop{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.libmodal .decktabs{margin:8px 0 2px}
+.libmodal .pilegrid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));justify-items:center}
+.libheroes{padding-left:18px;color:var(--mute);font-size:14px}.libheroes li{margin:4px 0}
+.card.tok{opacity:.92}
+.card .cart .glyph.gtxt{font-family:"Do Hyeon",sans-serif;font-size:calc(var(--w) * .26)}
+.boardwrap.replaying{cursor:pointer}

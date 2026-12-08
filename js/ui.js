@@ -25,7 +25,7 @@
     screen: 'lobby', mode: null, st: null,
     heroA: LS.get('cc.heroA', 'chessking'), heroB: LS.get('cc.heroB', 'engineer'),
     cfg: Object.assign({}, CC.DEFAULT_CFG, LS.get('cc.cfg', {})),
-    curtain: LS.get('cc.curtain', true), showPreview: true, showLast: true, showRange: true,
+    curtain: LS.get('cc.curtain', true), showPreview: true, showLast: true, showRange: true, fxReplay: true,
     sel: null, pending: null, mull: new Set(), msg: '', msgErr: false, modal: null, confirm: null,
     deadline: 0, timerKey: '', curtainFor: null, lastActive: null, botTimer: null, botCount: 0,
     net: { status: '', code: '', guestHero: null, hostHero: null, err: '' },
@@ -276,6 +276,7 @@
       if (e.dir[i] > 1) s += `<text class="lbl" x="${(bx + ux * 0.42).toFixed(2)}" y="${(by + uy * 0.42).toFixed(2)}" font-size="0.26" fill="#2a1d10">${e.dir[i]}</text>`;
     }
     if (p.manual) s += `<circle cx="${(x + 0.52).toFixed(2)}" cy="${(y - 0.5).toFixed(2)}" r="0.12" fill="#8a8a8a" stroke="#fff" stroke-width="0.03"/>`;
+    if (p.hold) { const hx = x - 0.62, hy = y - 0.62; s += `<g class="holdmk"><rect x="${(hx - 0.17).toFixed(2)}" y="${(hy - 0.17).toFixed(2)}" width="0.34" height="0.34" rx="0.07" fill="#241a2b" stroke="#fff" stroke-width="0.03"/><rect x="${(hx - 0.09).toFixed(2)}" y="${(hy - 0.1).toFixed(2)}" width="0.06" height="0.2" fill="#fff"/><rect x="${(hx + 0.03).toFixed(2)}" y="${(hy - 0.1).toFixed(2)}" width="0.06" height="0.2" fill="#fff"/></g>`; }
     return s + '</g>';
   }
   // 가시 함정: 주인에게만 보인다
@@ -457,12 +458,86 @@
     Object.assign(L.style, { left: (r.left + scrollX) + 'px', top: (r.top + scrollY) + 'px', width: r.width + 'px', height: r.height + 'px' });
     return L;
   }
+  // ── 전투 재생: 직전 상태에서 시작해 이벤트를 하나씩 보드에 반영하며 보여 준다(오토배틀러처럼) ──
+  // 진군 → 공격(돌진·투사체·피해 숫자) → 사망을 한 동작씩. 보드를 누르면 건너뛴다.
+  const RP = { timers: [] };
+  const RP_K = new Set(['move', 'atk', 'sudden', 'die', 'summon', 'deploy', 'blast', 'trap', 'treebreak', 'shrink']);
+  function endReplay(silent) {
+    RP.timers.forEach(clearTimeout); RP.timers = [];
+    if (!S.replay) return;
+    S.replay = null; FX.until = Date.now() + 100;
+    if (!silent) render();
+  }
+  function rpDraw() {
+    const w = document.getElementById('bwrap');
+    if (w && S.replay) w.innerHTML = boardSvg(S.replay.v, viewSide(), {});
+  }
+  function startReplay(base, st) {
+    endReplay(true);
+    if (!S.fxReplay || !base || base.seq !== st.seq - 1 || st.phase === 'place') return false;
+    const evs = (st.lastEvents || []).filter(e => RP_K.has(e.k));
+    if (!evs.some(e => e.k === 'move' || e.k === 'atk' || e.k === 'die')) return false;
+    const V = CC.clone(base);
+    S.replay = { v: V, seq: st.seq };
+    const P = projector(viewSide()), pc = id => document.querySelector(`#board .pc[data-pid="${id}"]`);
+    const at = (ms, fn) => RP.timers.push(setTimeout(() => { if (S.replay && S.replay.v === V) fn(); }, ms));
+    let t = 250;
+    for (const e of evs) {
+      const start = t;
+      if (e.k === 'move') {
+        const path = e.path || [], to = path[path.length - 1], steps = Math.max(1, path.length - 1), dur = RM ? 60 : 170 + 130 * steps;
+        at(start, () => {
+          const p = CC.pieceById(V, e.pid); if (!p || !to) return;
+          p.c = to.c; p.d = to.d; rpDraw();
+          const g = pc(p.id);
+          if (g && !RM) { const [tx, ty] = P(to.c, to.d); anim(g, path.map(q => { const [x, y] = P(q.c, q.d); return { transform: `translate(${(x - tx).toFixed(3)}px,${(y - ty).toFixed(3)}px)` }; }), { duration: dur, easing: 'ease-in-out', fill: 'none' }); }
+        });
+        t += dur + 80;
+      } else if (e.k === 'atk' || e.k === 'sudden') {
+        const to = e.to || e.at, melee = e.from && CC.hexDist(e.from, to) <= 1;
+        const lunge = e.from && !RM ? 200 : 0, travel = e.from && !melee && !RM ? Math.min(240, 100 + 35 * CC.hexDist(e.from, to)) : 0;
+        at(start, () => {
+          const L = fxLayer(); if (!L) return;
+          // 공격자가 목표 쪽으로 몸을 내밀었다가 돌아온다
+          const atkr = e.from && V.pieces.find(q => q.c === e.from.c && q.d === e.from.d), g = atkr && pc(atkr.id);
+          if (g && lunge) {
+            const [fx, fy] = P(e.from.c, e.from.d), [tx, ty] = P(to.c, to.d), k = melee ? 0.45 : 0.18;
+            anim(g, [{ transform: 'none' }, { transform: `translate(${((tx - fx) * k).toFixed(3)}px,${((ty - fy) * k).toFixed(3)}px)`, offset: 0.55 }, { transform: 'none' }], { duration: lunge * 2, easing: 'ease-in-out', fill: 'none' });
+          }
+          const hitAt = melee ? lunge * 0.55 : lunge * 0.4;
+          at(start + hitAt + travel, () => { const q = CC.pieceById(V, e.tid); if (q) { q.dmg += e.dmg; rpDraw(); } });
+          at(start + hitAt, () => { const L2 = fxLayer(); if (L2) hitFx(L2, P, melee ? Object.assign({}, e, { from: null }) : e, travel, null); });
+        });
+        t += lunge * 0.55 + travel + 360 + Math.min(e.dmg, 10) * 26;
+      } else if (e.k === 'die') {
+        at(start, () => {
+          const L = fxLayer(); V.pieces = V.pieces.filter(q => q.id !== e.pid); rpDraw();
+          if (L) deathFx(L, P, e, ghostPiece(L, P, e));
+        });
+        t += RM ? 120 : e.king ? 900 : 420;
+      } else if (e.k === 'summon' || e.k === 'deploy') {
+        at(start, () => {
+          const p = CC.pieceById(st, e.pid);
+          if (p && !CC.pieceById(V, e.pid)) { V.pieces.push(CC.clone(p)); rpDraw(); const g = pc(p.id); if (g && !RM) { const [x, y] = P(p.c, p.d); g.style.transformOrigin = `${x}px ${y}px`; anim(g, [{ transform: 'scale(.2)', opacity: 0 }, { transform: 'scale(1.15)', opacity: 1, offset: 0.6 }, { transform: 'none', opacity: 1 }], { duration: 320, fill: 'none' }); } }
+        });
+        t += 300;
+      } else if (e.k === 'blast') { at(start, () => { const L = fxLayer(); if (L) blastFx(L, P, e); }); t += 260; }
+      else if (e.k === 'trap') { at(start, () => { const L = fxLayer(); if (L) trapFx(L, P, e); }); t += 220; }
+      else if (e.k === 'treebreak') { at(start, () => { const L = fxLayer(); e.cells.forEach(k => { delete V.trees[k]; if (L) { const [c, d] = k.split(',').map(Number); leafFx(L, P, c, d); } }); rpDraw(); }); t += 380; }
+      else if (e.k === 'shrink') { at(start, () => { e.cells.forEach(k => { V.removed[k] = true; delete V.marked[k]; }); rpDraw(); shake(4); }); t += 520; }
+    }
+    at(t + 250, () => endReplay());
+    FX.until = Date.now() + t + 400;
+    return true;
+  }
   function playFx(st) {
     if (!st) return;
     const gid = S.meta && S.meta.id;
-    if (FX.gid !== gid) { FX.gid = gid; FX.seq = null; }
+    if (FX.gid !== gid) { FX.gid = gid; FX.seq = null; FX.base = null; endReplay(true); }
     if (FX.seq === st.seq || (S.mode === 'hot' && S.curtainFor)) return; // 가림막 뒤에서는 아껴 뒀다가 재생
     FX.seq = st.seq;
+    const base = FX.base; FX.base = CC.clone(st);
+    if (startReplay(base, st)) return;
     const evs = (st.lastEvents || []).filter(e => ((e.k === 'atk' || e.k === 'sudden') && e.dmg > 0) || e.k === 'die' || e.k === 'blast' || e.k === 'trap' || e.k === 'treebreak');
     if (!evs.length) return;
     const L = fxLayer(); if (!L) return;
@@ -692,13 +767,13 @@
         <div class="sub">바꾼 값은 이 브라우저에 저장되고, 온라인에서는 방장 설정을 씁니다. 기록에 함께 남습니다.</div>
         <div class="cfggrid">${cfgRows}</div>
         <div class="row" style="margin-top:12px"><button class="btn sm" data-act="cfgreset">기본값으로</button></div></details>
-      <div class="links"><button class="btn" data-act="rules">규칙 요약</button><button class="btn" data-act="stats">기록·설문 통계</button></div>
+      <div class="links"><button class="btn" data-act="library">카드 라이브러리</button><button class="btn" data-act="rules">규칙 요약</button><button class="btn" data-act="stats">기록·설문 통계</button></div>
     </div>`;
   }
 
   function infoHtml() {
     const st = S.st, p = S.sel != null ? CC.pieceById(st, S.sel) : null;
-    if (!p) return '';
+    if (!p || S.ctx) return '';
     const e = CC.eff(st, p), cd = CARDS[p.card], mine = p.side === actingSide();
     const dirs = e.dir.map((v, i) => v ? `${CC.DIR_NAMES[i]}+${v}` : '').filter(Boolean).join(', ');
     let txt = p.king ? `${HEROES[st.players[p.side].hero].name}의 왕. 체력이 0이 되면 패배합니다. 턴 종료에 사거리 안의 적을 자동 공격하며, 이동은 '행동'으로 1칸 합니다.` + (HEROES[st.players[p.side].hero].kingLink ? ' 이어진 체스 기물 하나당 공격력 +2, 체력 +1.' : '') + (p.race === 'robot' ? ' 로봇 종족이라 링크봇의 공유 강화를 받습니다.' : '') : cd.text;
@@ -714,17 +789,17 @@
         const ac = st.cfg.actionCost, uc = CC.upgradeCost(st, p.side), ap = st.players[p.side].ap;
         const canManual = !p.abil.includes('noAct') && !(st.cfg.manualOncePerPiece && p.manual) && ap >= ac;
         const left = CC.upgradesLeft(st, p.side);
-        btns = `<div class="btns"><button class="btn sm" data-act="manual" ${canManual ? '' : 'disabled'}>행동 (${ac})</button><button class="btn sm" data-act="upgrade" ${ap >= uc && left > 0 ? '' : 'disabled'}>강화 (${uc} · ${left}회 남음)</button></div>`;
+        btns = `<div class="btns"><button class="btn sm" data-act="manual" ${canManual ? '' : 'disabled'}>행동 (${ac})</button><button class="btn sm" data-act="upgrade" ${ap >= uc && left > 0 ? '' : 'disabled'}>강화 (${uc} · ${left}회 남음)</button>${p.king ? '' : `<button class="btn sm${p.hold ? ' pri' : ''}" data-act="hold" data-pid="${p.id}">${p.hold ? '제자리 해제' : '제자리 지키기'}</button>`}</div><p class="hint">기물을 우클릭하면 바로 행동·강화를 고를 수 있습니다.</p>`;
       }
     }
     return `<div class="ppop" id="ppop" role="dialog" aria-label="기물 정보"><button class="pclose" data-act="desel" aria-label="닫기">×</button><h3><span class="dot ${p.side}"></span> ${esc(CC.nameOf(st, p))}</h3>
       <div class="kv"><span>공 <b>${e.atk}</b></span><span>체 <b>${e.hp}/${e.maxHp}</b></span><span>사거리 <b>${e.rng}</b>${dirs ? ` (${dirs})` : ''}</span><span>이동 <b>${e.mv}</b></span>${e.link ? `<span>연결 <b>${e.link}</b></span>` : ''}${p.moved ? `<span>이번 턴 이동 <b>${p.moved}</b></span>` : ''}</div>
-      <p>${esc(txt)}${p.manual ? ' · 이번 턴에 행동함' : ''}</p>${btns}</div>`;
+      <p>${esc(txt)}${p.manual ? ' · 이번 턴에 행동함' : ''}${p.hold ? ' · 제자리 지키는 중(자동 이동 안 함, 공격은 함)' : ''}</p>${btns}</div>`;
   }
 
   // ── 카드 앞면(손패·배치 툴팁·덱 보기 공용) ──
   const SWORD_SVG = '<svg class="sw" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 2.5l-1 4.2L9 17.2l-2.2-2.2L17.3 4.5z" fill="#e9eef5" stroke="#120c16" stroke-width="1.2" stroke-linejoin="round"/><path d="M4.2 13.8l6 6M6 18l-2.6 2.6" stroke="#120c16" stroke-width="2.6" stroke-linecap="round"/><path d="M4.2 13.8l6 6" stroke="#c9932b" stroke-width="1.4" stroke-linecap="round"/></svg>';
-  const SPELL_GLYPH = { castling: '⇄', masterup: '⚙', harvest: '☽', wheel: '◎', gust: '➶', bone: '✖', quake: '≋', fireball: '✹', whirl: '↻', sweep: '✦', wallup: '▦', spike: '▲', coin: '●' };
+  const SPELL_GLYPH = { castling: '⇄', masterup: '⚙', harvest: '☽', wheel: '◎', gust: '➶', bone: '✖', quake: '≋', fireball: '✹', whirl: '↻', sweep: '✦', wallup: '▦', spike: '▲', coin: '●', rally: '⚑', recruit: '✚' };
   const KW_RE = /(연결 보너스|선언|유언|숙련|돌격|추모|흡수|토큰)(?=[:. ]|$)/g;
   const kwText = t => esc(t).replace(KW_RE, '<b class="kw">$1</b>');
   function cardFrame(cd) {
@@ -733,7 +808,7 @@
   }
   // tag: 'button' 또는 'span'. attrs: 바깥 요소에 붙일 속성 문자열
   function cardFace(card, side, opt = {}) {
-    const st = S.st, cd = CARDS[card.id], pl = st ? st.players[side] : null;
+    const st = opt.plain ? null : S.st, cd = CARDS[card.id], pl = st ? st.players[side] : null;
     const base = cd.cost === 'cfg' ? (st ? st.cfg : S.cfg).masterUpCost : cd.cost, cost = st ? CC.cardCost(st, cd) : base;
     const saved = pl?.cardUpgrades?.[card.uid], shared = pl && cd.race === 'robot' ? pl.rb : null;
     const up = k => (saved?.[k] || 0) + (shared?.[k] || 0);
@@ -756,7 +831,7 @@
     return `<${tag} class="${cls.join(' ')}"${opt.attrs || ''}${opt.style ? ` style="${opt.style}"` : ''}>
       <span class="cgem${cost < base ? ' down' : cost > base ? ' upc' : ''}" title="비용(행동권) ${cost}"><i>${cost}</i></span>
       ${cd.hero ? '<span class="chero" title="영웅 전용 카드">영웅</span>' : ''}${opt.count ? `<span class="ccount">×${opt.count}</span>` : ''}
-      <span class="cart">${ic ? `<img src="${ic}" alt="">` : `<span class="glyph" aria-hidden="true">${SPELL_GLYPH[card.id] || '✧'}</span>`}${cd.mastery ? `<span class="cn">N=${N}</span>` : ''}</span>
+      <span class="cart">${ic ? `<img src="${ic}" alt="">` : `<span class="glyph${cd.type === 'unit' ? ' gtxt' : ''}" aria-hidden="true">${SPELL_GLYPH[card.id] || (cd.type === 'unit' ? esc(cd.short) : '✧')}</span>`}${cd.mastery ? `<span class="cn">N=${N}</span>` : ''}</span>
       <span class="nm">${esc(cd.name)}</span>
       <span class="tp">${esc(race)}${cd.type === 'unit' ? ' 기물' : ''}</span>
       <span class="tx"><span>${kwText(cd.text)}</span>${extra}${opt.note ? `<span class="note">${esc(opt.note)}</span>` : ''}</span>
@@ -809,7 +884,7 @@
     let preview = [];
     if (S.showPreview && st.phase === 'play') preview = CC.preview(st, st.active, trapViewer() || undefined);
     const pl = st.players[me];
-    const msg = S.msg || hintText();
+    const msg = S.replay ? '전투 진행 중… 보드를 누르면 건너뜁니다' : (S.msg || hintText());
     const pd = S.pending;
     const can = canAct(), play = st.phase === 'play';
     // 아래쪽: 손패 또는 초기 배치 카드(평소엔 반쯤 내려가 있고, 올리면 다 보인다)
@@ -841,7 +916,7 @@
     else if (st.phase === 'mulligan' && can) side = `<button class="endbtn" data-act="mulligan">${S.mull.size ? S.mull.size + '장<br>바꾸기' : '그대로<br>확정'}</button>`;
     else if (play || st.phase === 'over') {
       const pips = Array.from({ length: Math.max(pl.ap, 3) }, (_, i) => `<i class="${i < pl.ap ? 'f' : ''}"></i>`).join('');
-      const inv = can && pl.ap > 0 ? `<div class="inv">${Array.from({ length: pl.ap }, (_, i) => `<button class="btn sm" data-act="invest" data-n="${i + 1}">투자 ${i + 1} → 다음 턴 +${pl.invested + i + 2}</button>`).join('')}</div>` : '';
+      const inv = can && pl.ap > 0 ? `<div class="inv" role="group" aria-label="투자"><div class="invh">투자 <span>남은 행동권을 넘기면 다음 턴에 1 더</span></div>${Array.from({ length: pl.ap }, (_, i) => `<button class="invbtn" data-act="invest" data-n="${i + 1}"><b>${i + 1}</b> 넘기기 → 다음 턴 <b>+${pl.invested + i + 2}</b></button>`).join('')}</div>` : (pl.apBonus ? `<div class="inv"><div class="invh">투자 완료 <span>다음 턴 행동권 +${pl.apBonus}</span></div></div>` : '');
       side = `<button class="endbtn${can ? ' ready' : ''}" data-act="end" ${can ? '' : 'disabled'}>${can ? '턴<br>종료' : '상대<br>차례'}</button>
         <div class="ap" aria-label="행동권 ${pl.ap}">${pips}</div><div class="apnote">행동권 <b>${pl.ap}</b>${pl.apBonus ? ` · 다음 +${pl.apBonus}` : ''}</div>${inv}`;
     }
@@ -857,25 +932,53 @@
     const menu = S.menu ? `<div class="hmenu">
         <label><input type="checkbox" data-tg="showPreview" ${S.showPreview ? 'checked' : ''}> 턴 종료 미리보기</label>
         <label><input type="checkbox" data-tg="showLast" ${S.showLast ? 'checked' : ''}> 직전 결과</label>
+        <label><input type="checkbox" data-tg="fxReplay" ${S.fxReplay ? 'checked' : ''}> 전투 연출(한 동작씩 재생)</label>
         <label><input type="checkbox" data-tg="showRange" ${S.showRange ? 'checked' : ''}> 선택 기물 사거리</label>
         <div class="legend"><span><i style="background:#14315f"></i>이번 턴 끝 예상</span><span><i style="background:#ff8a3d"></i>직전 결과</span><span><i style="background:#ffb03a"></i>깜빡이는 칸: 다음 축소·부서질 나무</span><span><b style="color:#f6b83c">◆</b>공격 <b style="color:#e0384f">♥</b>체력 · 초록=강화, 노랑=다침</span></div>
-        <div class="row"><button class="btn sm" data-act="rules">규칙</button><button class="btn sm warn" data-act="concede" ${play ? '' : 'disabled'}>항복</button><button class="btn sm" data-act="tolobby">나가기</button></div></div>` : '';
+        <div class="row"><button class="btn sm" data-act="library">카드</button><button class="btn sm" data-act="rules">규칙</button><button class="btn sm warn" data-act="concede" ${play ? '' : 'disabled'}>항복</button><button class="btn sm" data-act="tolobby">나가기</button></div></div>` : '';
     const logBox = S.showLog ? `<div class="logdrawer"><div class="who"><b>기록</b><button class="btn sm" data-act="log">닫기</button></div><ul class="loglist">${st.log.slice(-80).reverse().map(l => `<li><b>R${l.r}</b>${esc(l.t)}</li>`).join('')}</ul></div>` : '';
     app.innerHTML = `<div class="stage${zoneCls ? ' z-' + zoneCls.split(' ')[0] : ''}" id="stage">
-      <div class="boardwrap" id="bwrap">${boardSvg(st, view, { hl, compass, preview, showLast: S.showLast })}</div>
+      <div class="boardwrap${S.replay ? ' replaying' : ''}" id="bwrap">${S.replay ? boardSvg(S.replay.v, view, {}) : boardSvg(st, view, { hl, compass, preview, showLast: S.showLast })}</div>
       <div class="hud htop">
         <div class="hudl">${hudHtml(foe, false)}</div>
         <div class="hudc">${roundBarHtml(st)}<div class="status"><span class="msg${S.msgErr ? ' err' : ''}">${esc(msg)}</span>${ctx}${netWarn}<div class="timer hide" id="timer"><span>-</span><div class="t"><i></i></div></div></div></div>
         <div class="hudr"><button class="btn sm${S.showLog ? ' pri' : ''}" data-act="log">기록</button><button class="btn sm${S.menu ? ' pri' : ''}" data-act="menu" aria-expanded="${S.menu ? 'true' : 'false'}">메뉴</button>${menu}</div>
       </div>
       <div class="hud hme">${hudHtml(me, true)}</div>
-      ${infoHtml()}
+      ${infoHtml()}${ctxHtml()}
       <div class="sidebox">${side}</div>
       <div class="pilebox">${piles}</div>
       <div class="hand ${zoneCls}" aria-label="${st.phase === 'place' ? '초기 배치할 기물' : '내 손패'}">${zone}</div>
       ${logBox}
     </div>`;
-    fitHand(); placePop();
+    fitHand(); placePop(); placeCtx();
+  }
+
+  // 기물 우클릭 메뉴: 행동·강화·제자리 지키기
+  function ctxHtml() {
+    const st = S.st, c = S.ctx; if (!c) return '';
+    const p = CC.pieceById(st, c.pid); if (!p) return '';
+    const mine = p.side === actingSide() && canAct() && st.phase === 'play';
+    const e = CC.eff(st, p);
+    let items = '';
+    if (mine) {
+      const pl = st.players[p.side], ac = st.cfg.actionCost, uc = CC.upgradeCost(st, p.side), left = CC.upgradesLeft(st, p.side);
+      const canManual = !p.abil.includes('noAct') && !(st.cfg.manualOncePerPiece && p.manual) && pl.ap >= ac;
+      const canUp = pl.ap >= uc && left > 0;
+      items += `<button data-act="manual" ${canManual ? '' : 'disabled'}><b>행동</b><span>이동·공격 · 행동권 ${ac}${p.manual ? ' · 이번 턴 함' : ''}</span></button>`;
+      items += `<button data-act="upgnow" data-s="both" ${canUp ? '' : 'disabled'}><b>강화</b><span>공격력 +1 · 최대 체력 +${st.cfg.upgradeHp || 1} · 행동권 ${uc} · ${left}회 남음</span></button>`;
+      if (pl.masterN > 0) items += `<button data-act="upgnow" data-s="rng" ${canUp ? '' : 'disabled'}><b>사거리 강화</b><span>방향을 골라 사거리 +1</span></button>`;
+      if (!p.king) items += `<button data-act="hold" data-pid="${p.id}"><b>${p.hold ? '제자리 해제' : '제자리 지키기'}</b><span>${p.hold ? '다시 자동으로 전진합니다' : '자동 이동을 멈춥니다(공격은 함)'}</span></button>`;
+    }
+    items += `<button data-act="ctxinfo"><b>정보 보기</b><span>공 ${e.atk} · 체 ${e.hp}/${e.maxHp} · 사거리 ${e.rng} · 이동 ${e.mv}</span></button>`;
+    return `<div class="ctxmenu" id="ctxmenu" role="menu"><div class="ctxh"><span class="dot ${p.side}"></span>${esc(CC.nameOf(st, p))}</div>${items}</div>`;
+  }
+  function placeCtx() {
+    const m = document.getElementById('ctxmenu'), stg = document.getElementById('stage');
+    if (!m || !stg || !S.ctx) return;
+    const sr = stg.getBoundingClientRect();
+    const x = Math.min(sr.width - m.offsetWidth - 8, Math.max(8, S.ctx.x - sr.left)), y = Math.min(sr.height - m.offsetHeight - 8, Math.max(8, S.ctx.y - sr.top));
+    m.style.left = x + 'px'; m.style.top = y + 'px'; m.style.visibility = 'visible';
   }
 
   // 위·아래 구석의 작은 영웅 정보
@@ -883,7 +986,7 @@
     const st = S.st, pl = st.players[side], k = CC.kingOf(st, side), ke = k ? CC.eff(st, k) : { hp: 0, maxHp: 1, atk: 0 };
     const active = st.active === side && st.phase !== 'over';
     const extra = [];
-    if (pl.hero === 'acrobat') extra.push(`죽은 언데드 <b>${pl.undeadDeaths}</b>`);
+    if (pl.hero === 'acrobat') extra.push(`죽은 아군 <b>${pl.deaths}</b> · 언데드 <b>${pl.undeadDeaths}</b>`);
     if (pl.masterN > 0) extra.push(`숙련 강화 <b>+1 × ${pl.masterN}</b>`);
     if (pl.nextUpgradeOne) extra.push('다음 강화 비용 <b>1</b>');
     const rb = pl.rb; if (rb.atk || rb.hp || rb.dir.some(x => x)) extra.push(`로봇 공유 <b>공+${rb.atk} 체+${rb.hp}${rb.dir.some(x => x) ? ' 사거리↑' : ''}</b>`);
@@ -938,6 +1041,7 @@
     else if (S.modal === 'rules') h = rulesHtml();
     else if (S.modal === 'deck') h = deckEditHtml();
     else if (S.modal === 'pile') h = pileHtml();
+    else if (S.modal === 'library') h = libraryHtml();
     else if (S.confirm) {
       h = `<div class="overlay"><div class="modal"><h2>${esc(S.confirm.title)}</h2><p>${esc(S.confirm.text)}</p><div class="row"><button class="btn pri" data-act="confirmyes">${esc(S.confirm.yes)}</button><button class="btn" data-act="confirmno">취소</button></div></div></div>`;
     }
@@ -958,6 +1062,23 @@
     return `<div class="overlay"><div class="modal pilemodal" data-m="pile"><div class="decktabs"><button class="btn sm${k === 'deck' ? ' pri' : ''}" data-act="pile" data-k="deck">뽑을 덱</button><button class="btn sm${k === 'discard' ? ' pri' : ''}" data-act="pile" data-k="discard">버린 덱</button><span style="flex:1"></span><button class="btn sm" data-act="closemodal">닫기</button></div>${body}</div></div>`;
   }
 
+  // 카드 라이브러리: 모든 카드(토큰 포함)를 종족·종류별로 본다
+  function libraryHtml() {
+    const f = S.lib || { g: 'all', t: 'all' };
+    const groups = [['all', '전체'], ['chess', '체스'], ['robot', '로봇'], ['undead', '언데드'], ['neutral', '중립'], ['spell', '공용 주문'], ['hero', '영웅 전용'], ['token', '토큰·특수']];
+    const types = [['all', '전체'], ['unit', '기물'], ['spell', '주문']];
+    const inGroup = (id, cd) => f.g === 'all' ? true : f.g === 'hero' ? !!cd.hero : f.g === 'token' ? !!cd.nodeck : f.g === 'spell' ? cd.type === 'spell' && !cd.hero && !cd.nodeck : (cd.race === f.g || (cd.type === 'spell' && cd.of && HEROES[cd.of].race === f.g));
+    const ids = Object.keys(CARDS).filter(id => id !== 'king').filter(id => { const cd = CARDS[id]; return inGroup(id, cd) && (f.t === 'all' || cd.type === f.t); })
+      .sort((a, b) => (CARDS[a].nodeck ? 1 : 0) - (CARDS[b].nodeck ? 1 : 0) || cardCostIn(CARDS[a]) - cardCostIn(CARDS[b]) || CARDS[a].name.localeCompare(CARDS[b].name, 'ko'));
+    const tab = (act, cur, [v, label]) => `<button class="btn sm${cur === v ? ' pri' : ''}" data-act="${act}" data-v="${v}" aria-pressed="${cur === v}">${label}</button>`;
+    const heroes = Object.entries(HEROES).map(([id, h]) => `<li><b style="color:${h.color}">${esc(h.name)}</b> — ${esc(h.desc)}</li>`).join('');
+    return `<div class="overlay"><div class="modal libmodal" data-m="library"><div class="libtop"><h2>카드 라이브러리</h2><button class="btn sm" data-act="closemodal">닫기</button></div>
+      <div class="decktabs">${groups.map(g => tab('libg', f.g, g)).join('')}</div>
+      <div class="decktabs">${types.map(t => tab('libt', f.t, t)).join('')}<span class="sub" style="align-self:center">${ids.length}장</span></div>
+      <div class="pilegrid">${ids.map(id => cardFace({ uid: 'lib-' + id, id }, 'A', { tag: 'span', plain: true, cls: CARDS[id].nodeck ? 'tok' : '' })).join('') || '<span class="sub">해당하는 카드가 없습니다.</span>'}</div>
+      <h3>영웅</h3><ul class="libheroes">${heroes}</ul></div></div>`;
+  }
+
   // ── 덱 편집 ──
   const cardCostIn = cd => (cd.cost === 'cfg' ? S.cfg.masterUpCost : cd.cost);
   function deckEditHtml() {
@@ -968,9 +1089,9 @@
     hero.deck.forEach(id => (rec[id] = (rec[id] || 0) + 1));
     const err = CC.validateDeck(h, list), pool = CC.poolFor(h);
     const sorter = (a, b) => cardCostIn(CARDS[a]) - cardCostIn(CARDS[b]) || CARDS[a].name.localeCompare(CARDS[b].name, 'ko');
-    const groups = [[`영웅 전용 (최대 ${R.heroMax}장)`, id => CARDS[id].hero], [RACE_KO[hero.race] + ' 기물', id => !CARDS[id].hero && CARDS[id].type === 'unit' && CARDS[id].race !== 'neutral'], ['중립 기물', id => CARDS[id].race === 'neutral'], ['공용 주문', id => !CARDS[id].hero && CARDS[id].type === 'spell']];
+    const groups = [[`영웅 전용 (최대 ${R.heroMax}장)`, id => CARDS[id].hero], [(hero.anyRace ? '종족' : RACE_KO[hero.race]) + ' 기물', id => !CARDS[id].hero && CARDS[id].type === 'unit' && CARDS[id].race !== 'neutral'], ['중립 기물', id => CARDS[id].race === 'neutral'], ['공용 주문', id => !CARDS[id].hero && CARDS[id].type === 'spell']];
     const row = id => {
-      const cd = CARDS[id], n = cnt[id] || 0, max = CC.deckLimit(id);
+      const cd = CARDS[id], n = cnt[id] || 0, max = CC.deckLimit(id, h);
       const stat = cd.type === 'unit' ? `공 ${cd.atk} · 체 ${cd.hp} · 사 ${cd.rng} · 이 ${cd.mv}` : '주문';
       const ic = iconOf(id);
       return `<div class="drow${n ? ' in' : ''}"><span class="cost">${cardCostIn(cd)}</span>${ic ? `<img class="dicon" src="${ic}" alt="">` : '<span class="dicon"></span>'}
@@ -1011,15 +1132,16 @@
     const c = S.st ? S.st.cfg : S.cfg;
     return `<div class="overlay"><div class="modal rules"><h2>규칙 요약</h2>
       <h3>목표</h3><ul><li>상대 왕의 체력을 0으로 만들면 승리. 양쪽 왕이 같이 죽으면 남은 왕 체력 → 남은 기물 수로 판정.</li></ul>
-      <h3>덱</h3><ul><li>덱은 왕 1기 포함 ${CC.DECK_RULES.size}장. 왕은 시작 보드에 놓습니다. 같은 주문은 ${CC.DECK_RULES.spellMax}장, 같은 기물은 ${CC.DECK_RULES.unitMax}장, 영웅 전용 카드는 ${CC.DECK_RULES.heroMax}장까지. 중립 카드(죽창맨·벽 세우기!·가시 함정!)는 모든 영웅이 씁니다. 로비의 '덱 편집'에서 바꾸고, 규칙에 안 맞으면 추천 덱으로 플레이합니다. 온라인에서는 각자 자기 덱을 씁니다.</li></ul>
-      <h3>흐름</h3><ul><li>초기 배치: 선공은 덱의 기물을 뒤 1줄에 놓습니다. 후공은 선공의 배치를 본 뒤 뒤 2줄에 놓습니다. 양쪽의 배치 비용 상한은 각각 ${c.placeBudget}입니다. 초기 배치에서는 선언이 발동하지 않고 숙련이 오르지 않습니다.</li>
+      <h3>덱</h3><ul><li>덱은 왕 1기 포함 ${CC.DECK_RULES.size}장. 왕은 시작 보드에 놓습니다. 같은 주문은 ${CC.DECK_RULES.spellMax}장, 같은 기물은 ${CC.DECK_RULES.unitMax}장, 영웅 전용 카드는 ${CC.DECK_RULES.heroMax}장까지. 중립 카드는 모든 영웅이 씁니다. 떠돌이 대장은 모든 종족의 일반 카드를 1장씩 섞어 씁니다. 로비의 '덱 편집'에서 바꾸고, 규칙에 안 맞으면 추천 덱으로 플레이합니다. 온라인에서는 각자 자기 덱을 씁니다.</li></ul>
+      <h3>흐름</h3><ul><li>초기 배치: 선공, 후공 순서로 덱의 기물을 뒤 ${c.placeRows || 1}줄에 놓습니다(후공은 선공의 배치를 보고 놓음). 양쪽의 배치 비용 상한은 각각 ${c.placeBudget}입니다. 초기 배치에서는 선언이 발동하지 않고 숙련이 오르지 않습니다.</li>
         <li>시작 손패 ${c.handStart}장(후공은 ${c.handStart + (c.secondExtraDraw || 0)}장), 멀리건 ${c.mulligan}회.${c.secondCoin ? ' 후공은 멀리건이 끝난 뒤 동전(0코스트, 이번 턴 행동권 +1, 1회용)을 받습니다.' : ''}</li>
         <li>행동권은 1턴 1, 2턴 2, 3턴부터 3. 받은 기본 행동권만큼 카드를 뽑습니다(손패 상한 ${c.handMax}장, 넘치면 버린 덱으로). 뽑을 덱이 비면 버린 덱을 섞어 새 뽑을 덱으로 씁니다.</li>
-        <li>턴을 마치면 <b>턴을 마친 쪽 기물만</b> 자동 행동합니다.</li></ul>
+        <li>턴을 마치면 <b>턴을 마친 쪽 기물만</b> 자동 행동합니다. 자동 진군은 최대 ${c.autoMoveMax ?? '이동거리'}칸이고, 더 멀리 가려면 '행동'을 씁니다.</li></ul>
       <h3>행동권으로 하는 일</h3><ul><li>카드 사용: 기물은 내 진영(뒤 3줄) 빈 칸에, 주문은 대상에. 쓴 카드는 버린 덱으로 갑니다(소멸 카드는 게임에서 빠짐).</li>
         <li>행동(${c.actionCost}): 내 기물 하나를 직접 이동·공격. 같은 기물은 한 턴에 한 번. 왕은 이것으로만 1칸 움직입니다.</li>
-        <li>강화(${c.upgradeCost})는 턴당 1회. 내 기물(왕 포함)의 공격력과 최대 체력이 각각 +1 오르고, 같은 카드를 다시 내도 유지됩니다. 숙련된 강화!를 쓰면 방향별 사거리 강화도 선택할 수 있습니다.</li>
-        <li>투자: 이번 턴 행동권 n을 넘기면 다음 턴 n+1을 더 받습니다. 보유 상한 ${c.apCap}.</li></ul>
+        <li>강화(${c.upgradeCost})는 턴당 1회. 내 기물(왕 포함)의 공격력 +1, 최대 체력 +${c.upgradeHp || 1}이 오르고, 같은 카드를 다시 내도 유지됩니다. 숙련된 강화!를 쓰면 방향별 사거리 강화도 선택할 수 있습니다.</li>
+        <li>투자: 이번 턴 행동권 n을 넘기면 다음 턴 n+1을 더 받습니다. 보유 상한 ${c.apCap}. 화면 오른쪽 턴 종료 버튼 아래에 있습니다.</li>
+        <li>기물을 우클릭하면 행동·강화·제자리 지키기를 바로 고릅니다. 제자리 지키기를 켠 기물은 자동 이동을 하지 않고, 사거리 안의 적만 공격합니다.</li></ul>
       <h3>자동 행동 (임시 규칙)</h3><ul><li>순서: 상대 진영에 가까운 기물부터, 같은 줄이면 왼쪽부터.</li>
         <li>사거리 안에 적이 있으면 공격. 없으면 상대 왕과의 거리가 가장 줄어드는 칸으로 이동(동점 12시 → 2시 → 10시)하고, 이동 중 적이 사거리에 들어오면 멈춰서 공격합니다.</li>
         <li>왕도 자기 턴 종료에 행동권 없이 사거리 안의 적을 공격합니다. 왕의 이동에는 행동권을 씁니다.</li>
@@ -1027,12 +1149,12 @@
         <li>기물은 다른 기물을 통과하지 못합니다. 막히면 그 자리에 섭니다.</li></ul>
       <h3>맵</h3><ul><li>클래식 보드는 9열, 좌우가 둥근 69칸입니다. 나무 ${c.treeCount}그루가 양 진영 최전방 두 줄에 판마다 무작위로, 점대칭으로 심어집니다. 나무는 지나가거나 기물을 놓을 수 없지만, 사거리 공격은 막지 않습니다. 밀려난 기물과 수레바퀴도 나무에서 멈춥니다.</li>
         <li>자동 이동은 나무를 돌아가는 걸음 수 기준으로 상대 왕에 가까워지는 칸을 고릅니다(비숍은 직선 거리 기준).</li>
-        <li>맵이 고리 하나를 지울 때마다, 두 고리 안쪽의 나무가 부서져 평지가 됩니다(한 라운드 전에 빗금으로 표시).</li><li>${c.shrinkStart}라운드가 끝날 때부터 매 라운드 바깥 고리가 사라집니다. 사라질 칸은 1라운드 전에 빗금으로 표시되고, 그 칸의 기물은 왕을 포함해 파괴됩니다.</li>
+        <li>맵이 고리 하나를 지울 때마다, 두 고리 안쪽의 나무가 부서져 평지가 됩니다(한 라운드 전에 빗금으로 표시).</li><li>${c.shrinkStart}라운드가 끝날 때부터 매 라운드 바깥 고리가 사라집니다. 사라질 칸은 1라운드 전에 빗금으로 표시되고, 그 칸의 기물은 파괴됩니다. 왕은 ${c.shrinkKingDmg ? `가장 가까운 빈칸으로 밀려나며 ${c.shrinkKingDmg} 피해를 받습니다` : '함께 파괴됩니다'}.</li>
         <li>맵은 중심에서 ${c.shrinkMinRing}고리까지는 남고 더 줄어들지 않습니다.</li>
         <li>서든데스(${c.suddenStart}라운드부터): 모든 기물의 공격력 ×${c.suddenAtkMult}. 각자 턴을 마칠 때마다 자기 왕이 피해를 받습니다(${c.suddenStart}라운드 ${c.suddenDmg}, 다음 라운드 ${c.suddenDmg + c.suddenInc}, …).</li></ul>
       <h3>이번 MVP에서 정한 해석</h3><ul><li>체스 연결 보너스는 <b>바로 옆에 붙은</b> 아군 체스 기물 수만큼 적용. 체스 킹의 왕도 체스 기물로 칩니다. 연결이 끊겨 체력이 0 이하가 되면 죽습니다.</li>
-        <li>링크봇 강화는 ${c.linkbotFuture ? '나중에 내는 로봇에도' : '그 순간 필드의 로봇에만'} 적용됩니다.</li>
-        <li>숙련 N은 카드 한 장마다 따로 저장됩니다(같은 카드 여러 장끼리 연동되지 않음). 처음 1, 그 카드를 쓸 때마다 +1. 영혼 수확은 왕의 공격력·체력·사거리 +1(이동 제외)과 카드 1장 드로우.</li>
+        <li>링크봇을 강화하면 ${c.linkShareRange ? `${c.linkShareRange}칸 안의` : '모든'} 아군 로봇이 공격력 +1·최대 체력 +1, 기술로봇 왕은 최대 체력 +1을 받습니다${c.linkbotFuture ? '(나중에 내는 로봇에도 적용)' : ''}.</li><li>퀸은 필드의 다른 아군 체스 기물 하나당 공격력·체력 +1입니다.</li><li>턴이 끝나면 진군·공격·사망을 한 동작씩 보여 줍니다. 보드를 누르면 건너뜁니다.</li>
+        <li>숙련 N은 카드 한 장마다 따로 저장됩니다(같은 카드 여러 장끼리 연동되지 않음). 처음 1, 그 카드를 쓸 때마다 +1. 영혼 수확은 왕의 공격력·체력·사거리 +1(이동 제외), 카드 1장 드로우, 행동권 +1.</li>
         <li>해골 수레바퀴는 원하는 방향으로 굴리고, 아군은 통과, 맵 끝이나 사라진 칸에서 멈춥니다.</li>
         <li>휘잉 돌풍!은 기물·나무·맵 끝·사라진 칸에 막히면 멈춥니다. 꼬마 해골 소환 칸이 막히면 적 왕 주변 빈칸, 그것도 없으면 소환되지 않습니다.</li>
         <li>살 주고 뼈 치기!는 왕도 노릴 수 있습니다.</li>
@@ -1181,7 +1303,24 @@
     render();
   }
 
+  document.addEventListener('contextmenu', ev => {
+    if (S.screen !== 'game' || !S.st) return;
+    const cell = ev.target.closest('#board [data-c]'), pc = ev.target.closest('#board [data-pid]');
+    let p = null;
+    if (pc) p = CC.pieceById(S.st, +pc.dataset.pid);
+    else if (cell) p = CC.pieceAt(S.st, +cell.dataset.c, +cell.dataset.d);
+    if (!p) { if (S.ctx || S.pending) { ev.preventDefault(); S.ctx = null; clearPending(); S.msg = ''; render(); } return; }
+    ev.preventDefault();
+    if (S.st.phase === 'play') clearPending();
+    S.sel = p.id; S.ctx = { pid: p.id, x: ev.clientX, y: ev.clientY }; S.msg = ''; render();
+  });
   document.addEventListener('click', ev => {
+    if (S.replay && ev.target.closest('#bwrap')) { endReplay(); return; }
+    if (S.ctx) {
+      const inMenu = ev.target.closest('.ctxmenu');
+      S.ctx = null;
+      if (!inMenu && !ev.target.closest('[data-act],#board [data-c],[data-dir]')) { render(); return; }
+    }
     const cmp = ev.target.closest('[data-dir]');
     if (cmp && S.screen === 'game') { onDir(+cmp.dataset.dir); return; }
     const cell = ev.target.closest('#board [data-c]');
@@ -1218,6 +1357,9 @@
       case 'deckclose': S.modal = null; if (NET.role === 'guest') sendHello(); render(); break;
       case 'cfgreset': S.cfg = Object.assign({}, CC.DEFAULT_CFG); LS.set('cc.cfg', {}); render(); break;
       case 'rules': S.modal = 'rules'; renderOverlay(); break;
+      case 'library': S.modal = 'library'; S.menu = false; S.lib = S.lib || { g: 'all', t: 'all' }; if (S.screen === 'game') render(); renderOverlay(); break;
+      case 'libg': S.lib.g = b.dataset.v; renderOverlay(); break;
+      case 'libt': S.lib.t = b.dataset.v; renderOverlay(); break;
       case 'pile': S.modal = 'pile'; S.pileK = b.dataset.k; renderOverlay(); break;
       case 'stats': S.screen = 'stats'; render(); break;
       case 'tolobby':
@@ -1246,6 +1388,13 @@
       case 'desel': S.sel = null; if (S.pending && (S.pending.k === 'manual' || S.pending.k === 'upgrade')) clearPending(); render(); break;
       case 'menu': S.menu = !S.menu; render(); break;
       case 'log': S.showLog = !S.showLog; render(); break;
+      case 'hold': { const pid = b.dataset.pid != null ? +b.dataset.pid : S.sel; if (pid != null) dispatch({ t: 'hold', pid }); break; }
+      case 'ctxinfo': render(); break;
+      case 'upgnow':
+        if (S.sel == null) break;
+        if (b.dataset.s === 'rng') { S.pending = { k: 'upgrade', pid: S.sel, stat: 'rng' }; S.msg = ''; render(); }
+        else dispatch({ t: 'upgrade', pid: S.sel, stat: 'both' });
+        break;
       case 'manual': if (S.sel != null) { S.pending = { k: 'manual', pid: S.sel, to: null }; S.msg = ''; render(); } break;
       case 'manualgo': if (S.pending && S.pending.to) dispatch({ t: 'manual', pid: S.pending.pid, to: { c: S.pending.to.c, d: S.pending.to.d } }); break;
       case 'upgrade':
@@ -1289,7 +1438,8 @@
   });
   document.addEventListener('input', ev => { const t = ev.target; if (t.dataset.svs === 'note' && S.survey) S.survey.note = t.value.slice(0, 500); if (t.id === 'joincode') S.joinCode = t.value.toUpperCase(); });
   document.addEventListener('keydown', ev => {
-    if (ev.key === 'Escape') { if (S.pending) { clearPending(); S.msg = ''; render(); } else if (S.modal === 'rules') { S.modal = S.st && S.st.phase === 'over' ? 'over' : null; renderOverlay(); } else if (S.modal === 'deck') { S.modal = null; render(); } else if (S.modal === 'pile') { S.modal = null; renderOverlay(); } else if (S.menu || S.showLog) { S.menu = false; S.showLog = false; render(); } else if (S.screen === 'game' && S.sel != null) { S.sel = null; render(); } }
+    if (ev.key === 'Escape' && S.ctx) { S.ctx = null; render(); return; }
+    if (ev.key === 'Escape') { if (S.pending) { clearPending(); S.msg = ''; render(); } else if (S.modal === 'rules') { S.modal = S.st && S.st.phase === 'over' ? 'over' : null; renderOverlay(); } else if (S.modal === 'deck') { S.modal = null; render(); } else if (S.modal === 'pile' || S.modal === 'library') { S.modal = S.st && S.st.phase === 'over' && S.screen === 'game' ? 'over' : null; renderOverlay(); } else if (S.menu || S.showLog) { S.menu = false; S.showLog = false; render(); } else if (S.screen === 'game' && S.sel != null) { S.sel = null; render(); } }
   });
   function saveCfg() {
     const diff = {}; for (const k of Object.keys(S.cfg)) if (JSON.stringify(S.cfg[k]) !== JSON.stringify(CC.DEFAULT_CFG[k])) diff[k] = S.cfg[k];

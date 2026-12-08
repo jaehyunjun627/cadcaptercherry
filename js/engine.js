@@ -103,10 +103,13 @@
     }
     if (p.race === 'robot') {
       const rb = st.players[p.side].rb;
-      atk += rb.atk; hp += rb.hp; for (let i = 0; i < 6; i++) dir[i] += rb.dir[i];
+      // 왕은 공유 강화의 체력만 받는다(공격력·사거리는 기물만)
+      if (!p.king || st.cfg.kingShareAtk) { atk += rb.atk; for (let i = 0; i < 6; i++) dir[i] += rb.dir[i]; }
+      hp += rb.hp;
     }
     if (p.abil.includes('charge')) atk += p.moved;
-    if (p.abil.includes('giant')) { const n = (st.miniDeaths || 0); atk += n; hp += n; }
+    if (p.abil.includes('army')) { const n = st.pieces.filter(q => q !== p && q.side === p.side && !q.king && q.race === 'chess').length; atk += n; hp += n; }
+    if (p.abil.includes('giant')) { const n = st.players[p.side].deaths || 0; atk += n; hp += n; }
     if (inSudden(st)) atk *= st.cfg.suddenAtkMult || 1;
     return { atk, maxHp: hp, hp: hp - p.dmg, rng, dir, mv, link };
   }
@@ -211,6 +214,8 @@
       if (cell) { summon(st, p.side, 'minisk', cell.c, cell.d, ev); log(st, '무덤에서 꼬마 해골이 기어 나옴'); }
     }
     if (p.abil.includes('deathSkull')) summonBehindEnemyKing(st, p.side, ev);
+    if (p.abil.includes('deathAp')) { pl.apGift = (pl.apGift || 0) + 1; log(st, `유언: ${sideName(st, p.side)} 다음 턴 행동권 +1`); }
+    if (p.abil.includes('deathDraw')) { draw(st, p.side, 1); log(st, '유언: 카드 1장을 뽑음'); }
     if (p.abil.includes('deathBomb')) {
       for (const q of st.pieces.slice()) if (q.side !== p.side && hexDist(q, p) <= 2) hit(st, q, 1, p, ev, { from: { c: p.c, d: p.d }, fx: 'bomb' });
     }
@@ -335,10 +340,11 @@
     const a = st.cfg.apByTurn, base = a[Math.min(pl.turn, a.length) - 1];
     pl.baseAp = base;
     pl.ap = Math.min(st.cfg.apCap, base + pl.apBonus);
-    pl.apBonus = 0; pl.invested = 0; pl.usedUpgrades = 0; pl.extraUpgrades = 0;
+    pl.ap += pl.apGift || 0; pl.apGift = 0;
+    pl.apBonus = 0; pl.invested = 0; pl.usedUpgrades = 0; pl.extraUpgrades = 0; pl.unitsPlayed = 0;
     for (const p of st.pieces) if (p.side === side) { p.moved = 0; p.manual = false; }
     st.deadThisTurn = [];
-    draw(st, side, base);
+    draw(st, side, base + (HEROES[pl.hero].drawBonus || 0));
     st.turnSecs = base * st.cfg.secPerAp;
     st.stats.turns++;
     log(st, `${st.round}라운드 · ${sideName(st, side)} ${pl.turn}턴 — 행동권 ${pl.ap}`);
@@ -368,7 +374,20 @@
         st.marked = {};
         ev.push({ k: 'shrink', cells });
         log(st, `맵 축소 — ${cells.length}칸이 사라짐`);
-        for (const p of st.pieces.slice()) if (st.removed[key(p.c, p.d)]) kill(st, p, ev, 'shrink');
+        for (const p of st.pieces.slice()) {
+          if (!st.removed[key(p.c, p.d)]) continue;
+          // 왕은 즉사하지 않고 가장 가까운 빈칸으로 밀려나며 피해를 입는다
+          const spot = p.king && ALL_CELLS.filter(x => !st.removed[key(x.c, x.d)] && !pieceAt(st, x.c, x.d) && !st.trees[key(x.c, x.d)])
+            .sort((x, y) => hexDist(p, x) - hexDist(p, y) || ring(x.c, x.d) - ring(y.c, y.d))[0];
+          if (spot && cfg.shrinkKingDmg) {
+            const from = { c: p.c, d: p.d };
+            p.c = spot.c; p.d = spot.d; p.dmg += cfg.shrinkKingDmg;
+            ev.push({ k: 'move', pid: p.id, side: p.side, path: [from, { c: p.c, d: p.d }] });
+            ev.push({ k: 'sudden', tid: p.id, at: { c: p.c, d: p.d }, dmg: cfg.shrinkKingDmg });
+            log(st, `${nameOf(st, p)} 축소에 밀려남 — ${cfg.shrinkKingDmg} 피해`);
+            if (eff(st, p).hp <= 0) kill(st, p, ev, 'shrink');
+          } else kill(st, p, ev, 'shrink');
+        }
         resolveDeaths(st, ev);
       }
     }
@@ -445,7 +464,8 @@
     const e = eff(st, p), ek = kingOf(st, other(p.side)), cd = CARDS[p.card];
     if (!ek) return;
     const wd = walkDist(st, ek);
-    let steps = e.mv;
+    const lim = st.cfg.autoMoveMax == null ? 99 : st.cfg.autoMoveMax;
+    let steps = Math.min(e.mv, p.abil.includes('jump') ? lim + 1 : lim);
     const path = [{ c: p.c, d: p.d }];
     if (p.abil.includes('jump')) {
       // 유령: 이동거리 안의 빈 칸 중 상대 왕에 가장 가까운 칸으로 뛰어넘어 간다
@@ -506,7 +526,7 @@
   function autoAct(st, p, ev) {
     if (p.abil.includes('noAct')) return;
     let tg = sortTargets(st, p, enemiesInRange(st, p, p), p);
-    if (!tg.length && !p.king) { autoMove(st, p, ev); if (!st.pieces.includes(p)) return; tg = sortTargets(st, p, enemiesInRange(st, p, p), p); }
+    if (!tg.length && !p.king && !p.hold) { autoMove(st, p, ev); if (!st.pieces.includes(p)) return; tg = sortTargets(st, p, enemiesInRange(st, p, p), p); }
     if (tg.length && eff(st, p).atk > 0) attack(st, p, tg[0], ev);
   }
   function autoPhase(st, side, ev) {
@@ -582,7 +602,7 @@
 
   // ── 카드 대상 ──
   const cardCost = (st, cd) => (cd.cost === 'cfg' ? st.cfg.masterUpCost : cd.cost);
-  const placementRows = (st, side) => side === st.first ? 1 : 2;
+  const placementRows = (st, side) => st.cfg.placeRows || 1;
   function unitCells(st, side, initialPlacement = false) {
     const rows = initialPlacement ? placementRows(st, side) : 3;
     return ALL_CELLS.filter(x => valid(st, x.c, x.d) && !pieceAt(st, x.c, x.d) && depth(side, x.d) < rows);
@@ -703,6 +723,13 @@
         log(st, `${sideName(st, side)} 행동권 ${n} 투자 → 다음 턴 +${pl.apBonus} (상한 ${cfg.apCap})`);
         return null;
       }
+      case 'hold': {
+        const p = pieceById(st, a.pid);
+        if (!p || p.side !== side || p.king) return '왕이 아닌 내 기물을 고르세요';
+        p.hold = !p.hold;
+        log(st, `${nameOf(st, p)} ${p.hold ? '제자리 지키기(자동 이동 안 함)' : '제자리 지키기 해제'}`);
+        return null;
+      }
       case 'end': endTurn(st, side, ev); return null;
     }
     return '알 수 없는 액션';
@@ -737,11 +764,12 @@
       if (rs.length) {
         const r = rs[Math.floor(rnd(st) * rs.length)], stt = ['atk', 'hp', 'rng'][Math.floor(rnd(st) * 3)], dd = Math.floor(rnd(st) * 6);
         applyUpgradeTo(r, stt, 1, dd);
-        log(st, `선언: ${nameOf(st, r)} ${STAT_KO[stt]}${stt === 'rng' ? '(' + DIR_NAMES[dd] + ')' : ''} +1`);
+        st.players[side].ap += 1;
+        log(st, `선언: ${nameOf(st, r)} ${STAT_KO[stt]}${stt === 'rng' ? '(' + DIR_NAMES[dd] + ')' : ''} +1, 행동권 +1`);
       }
     }
     if (dep === 'magnet') {
-      const t = sortTargets(st, p, enemiesInRange(st, p, p), p)[0];
+      const t = sortTargets(st, p, st.pieces.filter(q => q.side !== side && !q.king && hexDist(q, p) <= 3), p)[0];
       if (t) {
         let best = null, bd = hexDist(t, p);
         for (const i of MOVE_TIE) {
@@ -757,6 +785,12 @@
           trapCheck(st, t, ev);
         }
       }
+    }
+    if (dep === 'pawnAp' && linkCount(st, p) > 0) { st.players[side].ap += 1; log(st, '선언: 아군 체스와 이어져 행동권 +1'); }
+    if (dep === 'apUp') { st.players[side].ap += 1; log(st, '선언: 행동권 +1'); }
+    if (dep === 'heal2') {
+      for (const q of st.pieces) if (q.side === side && q !== p && hexDist(q, p) === 1 && q.dmg > 0) { q.dmg = Math.max(0, q.dmg - 2); }
+      log(st, '선언: 인접한 아군 체력 2 회복');
     }
     if (dep === 'digger') { const n = st.players[side].deaths; p.atk += n; log(st, `선언: 공격력 +${n}`); }
     if (dep === 'herald' && a && a.pid != null) {
@@ -806,7 +840,7 @@
     if (cd.mastery) pl.mastery[card.uid] = N;
     st.stats.played[side][card.id] = (st.stats.played[side][card.id] || 0) + 1;
     let exhaust = false;
-    if (cd.type === 'unit') createUnit(st, side, card.id, a.c, a.d, ev, N, card.uid, a);
+    if (cd.type === 'unit') { pl.unitsPlayed = (pl.unitsPlayed || 0) + 1; createUnit(st, side, card.id, a.c, a.d, ev, N, card.uid, a); }
     else {
       log(st, `${sideName(st, side)} ${cd.name} 사용`);
       switch (card.id) {
@@ -822,13 +856,14 @@
           pl.masterN = N;
           pl.extraUpgrades = (pl.extraUpgrades || 0) + 1;
           pl.nextUpgradeOne = true;
+          draw(st, side, 1);
           log(st, `사거리 강화 해금, 이번 턴 강화 횟수 +1, 다음 강화 비용 1. 이후 강화마다 무작위 스탯 +1을 ${N}회 적용`);
           break;
         case 'harvest': {
           kill(st, tgt, ev, 'harvest');
           const k = kingOf(st, side);
           if (k) { k.atk++; k.hp++; k.rng++; log(st, '왕의 공격력·체력·사거리 +1'); }
-          draw(st, side, 1);
+          draw(st, side, 1); pl.ap += 1;
           break;
         }
         case 'wheel': {
@@ -866,7 +901,7 @@
           break;
         }
         case 'bone': {
-          hit(st, tgt, 3, null, ev, { fx: 'spell' });
+          hit(st, tgt, cd.dmg || 3, null, ev, { fx: 'spell' });
           if (exIdx >= 0) {
             const exIdxNow = pl.hand.findIndex(x => x.uid === a.ex);
             const exCard = pl.hand.splice(exIdxNow, 1)[0];
@@ -877,29 +912,32 @@
           break;
         }
         case 'quake': {
-          for (const q of st.pieces.slice()) if (!q.king) hit(st, q, 1, null, ev, { fx: 'spell' });
+          for (const q of st.pieces.slice()) if (!q.king) hit(st, q, cd.dmg || 1, null, ev, { fx: 'spell' });
           break;
         }
         case 'fireball': {
           const r = N - 1, at = { c: a.c, d: a.d };
           ev.push({ k: 'blast', at, r });
-          for (const q of st.pieces.slice()) if (q.side !== side && hexDist(q, at) <= r) hit(st, q, 1, null, ev, { fx: 'spell' });
+          for (const q of st.pieces.slice()) if (q.side !== side && hexDist(q, at) <= r) hit(st, q, cd.dmg || 1, null, ev, { fx: 'spell' });
           log(st, `반경 ${r}칸 폭발 (N=${N})`);
           break;
         }
         case 'whirl': {
           const at = { c: a.c, d: a.d };
           ev.push({ k: 'blast', at, r: 1, fx: 'whirl' });
-          for (const q of st.pieces.slice()) if (q.side !== side && hexDist(q, at) <= 1) hit(st, q, 2, null, ev, { fx: 'spell' });
+          for (const q of st.pieces.slice()) if (q.side !== side && hexDist(q, at) <= 1) hit(st, q, cd.dmg || 2, null, ev, { fx: 'spell' });
           break;
         }
         case 'sweep': {
-          for (const q of st.pieces.slice()) if (q.side !== side && q.token) hit(st, q, 2, null, ev, { fx: 'spell' });
+          for (const q of st.pieces.slice()) if (q.side !== side && q.token) hit(st, q, cd.dmg || 2, null, ev, { fx: 'spell' });
           break;
         }
         case 'coin': pl.ap += 1; log(st, '이번 턴 행동권 +1'); break;
+        case 'rally': draw(st, side, 1); if (pl.unitsPlayed > 0) { pl.ap += 1; log(st, '카드 1장, 이번 턴에 기물을 내서 행동권 +1'); } else log(st, '카드 1장을 뽑음'); break;
+        case 'recruit': draw(st, side, 2); log(st, '카드 2장을 뽑음'); break;
+        case 'warband': { let n = 0; for (const q of st.pieces) if (q.side === side && !q.king) { q.atk += 1; q.hp += 1; n++; } log(st, `아군 기물 ${n}기 공격력 +1, 최대 체력 +1`); break; }
         case 'wallup': for (const x of a.cells) summon(st, side, 'walltok', x.c, x.d, ev); break;
-        case 'spike': st.traps.push({ side, c: a.c, d: a.d, dmg: 3 }); break; // 위치는 기록·이벤트에 남기지 않는다
+        case 'spike': st.traps.push({ side, c: a.c, d: a.d, dmg: cd.dmg || 3 }); break; // 위치는 기록·이벤트에 남기지 않는다
       }
     }
     if (card.id === 'coin') { /* 1회용: 덱으로 돌아가지 않고 사라진다 */ }
@@ -952,7 +990,7 @@
     applyUpgradeTo(p, stat, 1, dir);
     if (p.abil.includes('linkShare')) {
       for (const q of st.pieces) {
-        if (q !== p && q.side === p.side && q.race === 'robot') applyUpgradeTo(q, stat, 1, dir);
+        if (q !== p && q.side === p.side && q.race === 'robot' && (!st.cfg.linkShareRange || q.king || hexDist(p, q) <= st.cfg.linkShareRange)) applyUpgradeTo(q, stat, q.king && stat !== 'hp' ? 0 : 1, dir);
       }
     }
   }
@@ -976,19 +1014,23 @@
       applyUpgrade(st, p, 'rng', a.dir);
       txt += `사거리(${DIR_NAMES[a.dir]}) +1`;
     } else {
+      // 링크봇 공유분은 공격력 +1·최대 체력 +1만. 추가 체력은 강화한 기물에만 붙는다.
+      const hpUp = st.cfg.upgradeHp || 1, shared = p.abil.includes('linkShare');
       applyUpgrade(st, p, 'atk');
       applyUpgrade(st, p, 'hp');
-      txt += '공격력·최대 체력 +1';
+      for (let i = 1; i < hpUp; i++) shared ? applyUpgradeTo(p, 'hp', 1) : applyUpgrade(st, p, 'hp');
+      txt += `공격력 +1, 최대 체력 +${hpUp}`;
     }
     const bonuses = [];
     for (let i = 0; i < pl.masterN; i++) {
       const stat = ['atk', 'hp', 'rng'][Math.floor(rnd(st) * 3)];
       const dir = stat === 'rng' ? Math.floor(rnd(st) * 6) : null;
-      applyUpgrade(st, p, stat, dir);
+      // 숙련 보너스는 공유되지 않고 강화한 기물에만 붙는다
+      if (p.abil.includes('linkShare')) applyUpgradeTo(p, stat, 1, dir); else applyUpgrade(st, p, stat, dir);
       bonuses.push(STAT_KO[stat] + (dir === null ? '' : '(' + DIR_NAMES[dir] + ')') + ' +1');
     }
     if (bonuses.length) txt += ', 숙련 보너스 ' + bonuses.join(' · ');
-    if (p.abil.includes('linkShare')) txt += ' → 모든 로봇에 공유';
+    if (p.abil.includes('linkShare')) txt += st.cfg.linkShareRange ? ' → 인접 로봇 공격력 +1·최대 체력 +1, 왕 최대 체력 +1' : ' → 공격력 +1·최대 체력 +1을 모든 로봇에 공유';
     log(st, txt);
     ev.push({ k: 'upgrade', pid: p.id, at: { c: p.c, d: p.d } });
     resolveDeaths(st, ev);
@@ -1011,7 +1053,7 @@
     DECK_RULES: DATA.DECK_RULES, poolFor: DATA.poolFor, deckLimit: DATA.deckLimit, validateDeck: DATA.validateDeck,
     other, key, inGrid, valid, dirVec, hexDist, depth, ring, sectors,
     newGame, apply, check, preview, eff, inRange, enemiesInRange, reachable, attackablesFrom,
-    targetsFor, kingBase, unitCells, placementRows, cardCost, upgradeCost, upgradesLeft, inSudden, suddenDamage, pieceAt, pieceById, kingOf, nameOf, heroName, sideName, clone, linkCount, manualMoveRange,
+    _endRound: endRound, targetsFor, kingBase, unitCells, placementRows, cardCost, upgradeCost, upgradesLeft, inSudden, suddenDamage, pieceAt, pieceById, kingOf, nameOf, heroName, sideName, clone, linkCount, manualMoveRange,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = ENGINE;
   else root.CC = ENGINE;

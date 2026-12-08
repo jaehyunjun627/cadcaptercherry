@@ -74,6 +74,9 @@
     const targets = own.filter(p => !p.king && !p.token && !p.abil.includes('noAct'));
     const target = (enKing && targets.sort((a, b) => CC.hexDist(a, enKing) - CC.hexDist(b, enKing))[0]) || myKing;
     if (pl.masterN > 0 && canUpgrade && target) return { t: 'upgrade', pid: target.id };
+    // 교전 중인 기물이 있으면 행동권 하나는 강화에 쓴다(카드만 깔지 않도록)
+    const fighting = targets.find(p => st.pieces.some(q => q.side !== side && CC.hexDist(p, q) <= 2));
+    if (canUpgrade && ap >= 2 && fighting) return { t: 'upgrade', pid: fighting.id };
 
     // 5) 주문
     const quake = has('quake');
@@ -138,6 +141,13 @@
     // 동전: 행동권이 딱 1 모자라 못 내는 기물이 있으면 쓴다
     const coin = hand.find(h => h.id === 'coin');
     if (coin && enKing && CC.unitCells(st, side).length && hand.some(h => h.cd.type === 'unit' && h.cost === ap + 1)) return { t: 'play', uid: coin.uid };
+    // 카드 순환 주문: 모병!은 손패가 적을 때, 전열 정비!는 기물을 낸 뒤
+    const warband = has('warband');
+    if (warband && ap >= warband.cost && own.filter(p => !p.king).length >= 6) return { t: 'play', uid: warband.uid };
+    const recruit = has('recruit');
+    if (recruit && hand.length <= 5) return { t: 'play', uid: recruit.uid };
+    const rally = has('rally');
+    if (rally && (pl.unitsPlayed || 0) > 0) return { t: 'play', uid: rally.uid };
     // 6) 기물: 비싼 것부터, 적 왕에 가까운 칸
     const units = hand.filter(h => h.cd.type === 'unit' && h.cost <= ap).sort((a, b) => b.cost - a.cost);
     if (units.length && enKing) {
@@ -145,7 +155,10 @@
       if (cells.length) {
         const u = units[0];
         const ranged = u.cd.rng >= 2;
-        cells.sort((a, b) => (CC.hexDist(a, enKing) - CC.hexDist(b, enKing)) * (ranged ? -0.5 : 1) || (Math.random() - 0.5));
+        // 체스는 이어 붙일 수 있는 칸을 먼저(연결 보너스·통통 폰 행동권)
+        const links = x => u.cd.race === 'chess' ? CC.DIRV.filter(v => { const q = CC.pieceAt(st, x.c + v[0], x.d + v[1]); return q && q.side === side && q.race === 'chess'; }).length
+          : u.cd.race === 'robot' ? CC.DIRV.filter(v => { const q = CC.pieceAt(st, x.c + v[0], x.d + v[1]); return q && q.side === side && (u.id === 'linkbot' ? q.race === 'robot' && !q.king : q.abil.includes('linkShare')); }).length : 0;
+        cells.sort((a, b) => (links(b) - links(a)) * 10 + (CC.hexDist(a, enKing) - CC.hexDist(b, enKing)) * (ranged ? -0.5 : 1) || (Math.random() - 0.5));
         const cell = cells[0];
         const a = { t: 'play', uid: u.uid, c: cell.c, d: cell.d };
         if (u.cd.deploy === 'herald') {
@@ -154,6 +167,22 @@
         }
         return a;
       }
+    }
+    // 6.5) 남은 행동권으로 직접 행동: 이동해서라도 칠 수 있는 적이 있으면 친다(처치·강한 적 우선)
+    if (ap >= cfg.actionCost && !(canUpgrade && pl.masterN > 0)) {
+      let best = null, bs = 0;
+      for (const p of own) {
+        if (p.king || p.manual || p.abil.includes('noAct') || CC.eff(st, p).atk <= 0) continue;
+        const spots = [{ c: p.c, d: p.d, n: 0 }].concat(CC.reachable(st, p));
+        for (const x of spots) {
+          for (const tid of CC.attackablesFrom(st, p, x)) {
+            const t = CC.pieceById(st, tid), te = CC.eff(st, t), atk = CC.eff(st, p).atk + (p.abil.includes('charge') ? x.n : 0);
+            const sc = (t.king ? 6 : 0) + (te.hp <= atk ? 5 + te.atk : 1) - x.n * 0.1;
+            if (sc > bs) { bs = sc; best = { t: 'manual', pid: p.id, tid, ...(x.n ? { to: { c: x.c, d: x.d } } : {}) }; }
+          }
+        }
+      }
+      if (best && bs >= 2) return best;
     }
     // 7) 남은 행동권: 비싼 카드가 손에 있으면 투자, 아니면 강화
     if (ap > 0) {
