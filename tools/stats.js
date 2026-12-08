@@ -21,7 +21,7 @@ function play(hA, dA, hB, dB, seed) {
   const side = s => {
     const pl = st.players[s], k = CC.kingOf(st, s), played = st.stats.played[s];
     const plays = Object.values(played).reduce((a, b) => a + b, 0);
-    const spells = Object.entries(played).filter(([id]) => CARDS[id].type === 'spell').reduce((a, [, n]) => a + n, 0);
+    const spells = Object.entries(played).filter(([id]) => CARDS[id].type === 'spell' && !CARDS[id].nodeck).reduce((a, [, n]) => a + n, 0);
     return { hero: pl.hero, deck: s === 'A' ? dA : dB, played, plays, spells, drawn: pl.drawn || 0, kingHp: st.kingDead[s] || !k ? 0 : CC.eff(st, k).hp,
       upgrades: st.stats.upgrades[s], manuals: st.stats.manuals[s], invests: st.stats.invests[s], sudden: st.stats.sudden[s] || 0 };
   };

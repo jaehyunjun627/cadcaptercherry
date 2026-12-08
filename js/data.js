@@ -22,6 +22,7 @@
     suddenDmg: 1, suddenInc: 1, suddenAtkMult: 2,
     shrinkMinRing: 2,      // 맵 축소는 중심에서 이 고리까지는 남긴다(2면 19칸)
     tokenCap: 5,           // 확정
+    secondCoin: true,      // 후공은 멀리건 뒤 '동전'(0코, 이번 턴 행동권 +1, 1회용)을 받는다
     linkbotFuture: true,   // 링크봇 강화가 나중에 내는 로봇에도 적용되는지
     masterUpCost: 1,       // 숙련된 강화! 비용(미정 → 1)
     treeCount: 8,          // 나무 수(짝수). 최전방 두 줄에 무작위 점대칭
@@ -115,6 +116,7 @@
     spearman: { name: '죽창맨', short: '창', race: 'neutral', type: 'unit', cost: 1, atk: 6, hp: 2, rng: 2, mv: 2, line12: true, text: '12시 방향 일직선 두 칸만 공격한다' },
     wallup:   { name: '벽 세우기!', type: 'spell', cost: 2, target: 'cells2', text: '이어진 빈 칸 두 곳에 이동·공격하지 않는 체력 6 벽(토큰)을 세운다. 벽은 뛰어넘을 수 없다' },
     spike:    { name: '가시 함정!', type: 'spell', cost: 1, target: 'emptyCell', text: '빈 칸 하나에 함정을 숨긴다. 적 기물이 밟으면 3 피해(한 번)' },
+    coin:     { name: '동전', type: 'spell', cost: 0, target: 'none', nodeck: true, text: '후공 보상. 이번 턴 행동권 +1(보유 상한과 별개). 쓰면 사라진다' },
     walltok:  { name: '벽(토큰)', short: '벽', race: 'neutral', type: 'unit', cost: 0, atk: 0, hp: 6, rng: 0, mv: 0, token: true, nodeck: true, abil: ['noAct', 'solid'], text: '벽 세우기!로 세운 토큰. 이동·공격하지 않고, 뛰어넘을 수 없다' },
 
     // 왕(영웅 기물)

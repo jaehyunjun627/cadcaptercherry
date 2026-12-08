@@ -260,14 +260,17 @@ for (const first of ['A', 'B']) {
 // ── 무작위 대전에서 오류가 없는지 ──
 {
   const BOT = require('../js/bot.js');
-  let errs = 0;
+  let errs = 0, invalid = 0;
   for (let i = 0; i < 200; i++) {
     const hs = Object.keys(CC.HEROES);
     const ha = hs[i % 3], hb = hs[(i + 1) % 3];
-    const deck = h => { const pool = CC.poolFor(h); const out = []; const cnt = {}; let g = 0; while (out.length < 12 && g++ < 500) { const id = pool[Math.floor(Math.random() * pool.length)]; const max = CC.CARDS[id].type === 'spell' ? 1 : 2; if ((cnt[id] || 0) < max) { cnt[id] = (cnt[id] || 0) + 1; out.push(id); } } return out; };
-    const st = CC.newGame({ heroA: ha, heroB: hb, decks: { A: deck(ha), B: deck(hb) } });
+    const deck = h => { const pool = CC.poolFor(h); const out = []; const cnt = {}; let g = 0; while (out.length < CC.DECK_RULES.drawSize && g++ < 500) { const id = pool[Math.floor(Math.random() * pool.length)]; const max = CC.deckLimit(id); if ((cnt[id] || 0) < max) { cnt[id] = (cnt[id] || 0) + 1; out.push(id); } } return out; };
+    const dA = deck(ha), dB = deck(hb);
+    if (CC.validateDeck(ha, dA) || CC.validateDeck(hb, dB)) invalid++;
+    const st = CC.newGame({ heroA: ha, heroB: hb, decks: { A: dA, B: dB } });
     try { let g = 0; while (st.phase !== 'over' && g++ < 400) BOT.playTurn(st, st.active); if (st.phase !== 'over') errs++; } catch (e) { errs++; if (errs < 3) console.log(e.stack); }
   }
+  ok(invalid === 0, '무작위 덱 200판이 모두 규칙에 맞음 (추천 덱으로 대체되지 않음)');
   ok(errs === 0, '무작위 덱 200판 오류 없음');
 }
 // ── 보드·나무 ──
@@ -489,6 +492,38 @@ for (const linkbotFuture of [true, false]) {
   const linkUid = give(lowAp, 'A', 'linkbot');
   const deploy = bot.nextAction(lowAp, 'A');
   ok(deploy.t === 'play' && deploy.uid === linkUid && CC.apply(lowAp, 'A', deploy).ok, '봇은 손에 든 링크봇을 먼저 배치');
+}
+
+// ── 후공 동전 ──
+{
+  const toPlay = st => { for (const s of [st.first, CC.other(st.first)]) CC.apply(st, s, { t: 'placeDone' }); for (const s of [st.first, CC.other(st.first)]) CC.apply(st, s, { t: 'mulligan', idxs: [] }); };
+  for (const first of ['A', 'B']) {
+    const st = CC.newGame({ heroA: 'chessking', heroB: 'engineer', seed: 9, first });
+    const second = CC.other(first);
+    toPlay(st);
+    const coinOf = s => st.players[s].hand.filter(x => x.id === 'coin');
+    ok(st.phase === 'play' && coinOf(second).length === 1 && coinOf(first).length === 0, '후공만 멀리건 뒤 동전 1장을 받음: 후공 ' + second);
+  }
+  const st = CC.newGame({ heroA: 'chessking', heroB: 'engineer', seed: 9, first: 'A' });
+  CC.apply(st, 'A', { t: 'placeDone' }); CC.apply(st, 'B', { t: 'placeDone' });
+  CC.apply(st, 'A', { t: 'mulligan', idxs: [] });
+  ok(!st.players.B.hand.some(x => x.id === 'coin'), '멀리건 단계에는 동전이 손패에 없음(바꿀 수 없음)');
+  CC.apply(st, 'B', { t: 'mulligan', idxs: [] });
+  CC.apply(st, 'A', { t: 'end' });
+  const pl = st.players.B, coin = pl.hand.find(x => x.id === 'coin'), ap = pl.ap;
+  const r = CC.apply(st, 'B', { t: 'play', uid: coin.uid });
+  ok(r.ok && pl.ap === ap + 1 && !pl.hand.some(x => x.id === 'coin') && !pl.deck.some(x => x.id === 'coin') && !pl.exhausted.some(x => x.id === 'coin'),
+    '동전: 행동권 +1 후 덱·소멸 더미에 남지 않고 사라짐');
+  const off = CC.newGame({ heroA: 'chessking', heroB: 'engineer', seed: 9, first: 'A', cfg: { secondCoin: false } });
+  toPlay(off);
+  ok(!off.players.B.hand.some(x => x.id === 'coin'), '룰 설정으로 동전을 끌 수 있음');
+  ok(!CC.poolFor('chessking').includes('coin') && !!CC.validateDeck('chessking', CC.HEROES.chessking.deck.map((id, i) => i ? id : 'coin')), '동전은 덱에 넣을 수 없음');
+  // 봇: 행동권이 1 모자란 기물이 있으면 동전을 쓴다
+  const bot = require('../js/bot.js');
+  const b = blank('chessking', 'engineer');
+  b.players.A.ap = 1; give(b, 'A', 'herald'); const cu = 'Acoin'; b.players.A.hand.push({ uid: cu, id: 'coin' });
+  const a = bot.nextAction(b, 'A');
+  ok(a.t === 'play' && a.uid === cu, '봇은 행동권이 1 모자랄 때 동전을 씀');
 }
 
 console.log(`\n${pass} 통과 · ${fail} 실패`);

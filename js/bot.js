@@ -69,6 +69,8 @@
 
     const mu = has('masterup');
     if (mu && ap >= mu.cost + 1) return { t: 'play', uid: mu.uid };
+    const coin0 = hand.find(h => h.id === 'coin');
+    if (mu && coin0 && ap === mu.cost) return { t: 'play', uid: coin0.uid };
     const targets = own.filter(p => !p.king && !p.token && !p.abil.includes('noAct'));
     const target = (enKing && targets.sort((a, b) => CC.hexDist(a, enKing) - CC.hexDist(b, enKing))[0]) || myKing;
     if (pl.masterN > 0 && canUpgrade && target) return { t: 'upgrade', pid: target.id };
@@ -133,6 +135,9 @@
       const ex = hand.filter(h => h.uid !== bone.uid).sort((a, b) => a.cost - b.cost)[0];
       if (t && CC.eff(st, t).atk >= 3) return { t: 'play', uid: bone.uid, pid: t.id, ex: ex && ex.uid };
     }
+    // 동전: 행동권이 딱 1 모자라 못 내는 기물이 있으면 쓴다
+    const coin = hand.find(h => h.id === 'coin');
+    if (coin && enKing && CC.unitCells(st, side).length && hand.some(h => h.cd.type === 'unit' && h.cost === ap + 1)) return { t: 'play', uid: coin.uid };
     // 6) 기물: 비싼 것부터, 적 왕에 가까운 칸
     const units = hand.filter(h => h.cd.type === 'unit' && h.cost <= ap).sort((a, b) => b.cost - a.cost);
     if (units.length && enKing) {

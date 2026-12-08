@@ -661,7 +661,15 @@
       for (const c of out.reverse()) pl.deck.push(c);
       log(st, `${sideName(st, side)} 멀리건 ${out.length}장 교체`);
       if (side === st.first) st.active = other(side);
-      else { st.phase = 'play'; startTurn(st, st.first); }
+      else {
+        st.phase = 'play';
+        if (cfg.secondCoin) {
+          // 후공 보상: 멀리건이 끝난 뒤 받으므로 멀리건으로 바꿀 수 없다
+          st.players[side].hand.push({ uid: side + 'coin', id: 'coin' });
+          log(st, `${sideName(st, side)} 후공 보상으로 동전을 받음`);
+        }
+        startTurn(st, st.first);
+      }
       return null;
     }
 
@@ -872,11 +880,13 @@
           for (const q of st.pieces.slice()) if (q.side !== side && q.token) hit(st, q, 2, null, ev, { fx: 'spell' });
           break;
         }
+        case 'coin': pl.ap += 1; log(st, '이번 턴 행동권 +1'); break;
         case 'wallup': for (const x of a.cells) summon(st, side, 'walltok', x.c, x.d, ev); break;
         case 'spike': st.traps.push({ side, c: a.c, d: a.d, dmg: 3 }); break; // 위치는 기록·이벤트에 남기지 않는다
       }
     }
-    if (exhaust) { pl.exhausted.push(card); log(st, `${cd.name} 소멸`); } else pl.deck.push(card);
+    if (card.id === 'coin') { /* 1회용: 덱으로 돌아가지 않고 사라진다 */ }
+    else if (exhaust) { pl.exhausted.push(card); log(st, `${cd.name} 소멸`); } else pl.deck.push(card);
     resolveDeaths(st, ev);
     checkOver(st);
     return null;
