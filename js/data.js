@@ -15,13 +15,14 @@
     mulligan: 1,
     handMax: 8,            // 확정
     placeBudget: 2,        // 확정: 초기 배치 비용 합계
-    kingAtk: 1, kingHp: 20, kingRng: 1,
+    kingAtk: 3, kingHp: 20, kingRng: 1, // 모든 왕 기본값. 영웅별로 HEROES[id].king = { atk, hp, rng }로 덮어쓸 수 있다
     kingManualMove: 1,     // 왕은 '행동'으로만 1칸 이동
     shrinkStart: 6,        // 이 라운드가 끝날 때 첫 축소
     suddenStart: 8,        // 이 라운드부터 서든데스: 공격력 ×suddenAtkMult, 턴을 마칠 때마다 그 쪽 왕 피해
     suddenDmg: 1, suddenInc: 1, suddenAtkMult: 2,
     shrinkMinRing: 2,      // 맵 축소는 중심에서 이 고리까지는 남긴다(2면 19칸)
     tokenCap: 5,           // 확정
+    secondExtraDraw: 1,    // 후공은 시작 손패를 이만큼 더 받는다
     secondCoin: true,      // 후공은 멀리건 뒤 '동전'(0코, 이번 턴 행동권 +1, 1회용)을 받는다
     linkbotFuture: true,   // 링크봇 강화가 나중에 내는 로봇에도 적용되는지
     masterUpCost: 1,       // 숙련된 강화! 비용(미정 → 1)
@@ -32,6 +33,9 @@
 
   const CFG_LABELS = {
     kingHp: ['왕 체력', 5, 40],
+    kingAtk: ['왕 공격력', 0, 6],
+    kingRng: ['왕 사거리', 1, 3],
+    secondExtraDraw: ['후공 추가 시작 손패', 0, 3],
     apCap: ['보유 행동권 상한(투자 상한)', 3, 9],
     actionCost: ['행동 비용', 0, 3],
     upgradeCost: ['강화 비용', 0, 3],
@@ -120,7 +124,7 @@
     walltok:  { name: '벽(토큰)', short: '벽', race: 'neutral', type: 'unit', cost: 0, atk: 0, hp: 6, rng: 0, mv: 0, token: true, nodeck: true, abil: ['noAct', 'solid'], text: '벽 세우기!로 세운 토큰. 이동·공격하지 않고, 뛰어넘을 수 없다' },
 
     // 왕(영웅 기물)
-    king: { name: '왕', short: '왕', type: 'unit', cost: 0, atk: 1, hp: 20, rng: 1, mv: 0, nodeck: true, text: '체력이 0이 되면 패배. \'행동\'으로만 1칸 이동' },
+    king: { name: '왕', short: '왕', type: 'unit', cost: 0, atk: 3, hp: 20, rng: 1, mv: 0, nodeck: true, text: '체력이 0이 되면 패배. \'행동\'으로만 1칸 이동' },
   };
 
   const HEROES = {

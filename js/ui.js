@@ -264,8 +264,9 @@
     const label = p.king ? '왕' : cd.short;
     let s = `<g class="pc" data-pid="${p.id}">`;
     s += discSvg(x, y, r, p.side, p.king, iconOf(p.card, p.king, hero), label, p.token);
-    const atkBase = p.king ? st.cfg.kingAtk : cd.atk;
-    const hpBase = p.king ? st.cfg.kingHp : cd.hp;
+    const kb = p.king ? CC.kingBase(st.cfg, hero) : null;
+    const atkBase = p.king ? kb.atk : cd.atk;
+    const hpBase = p.king ? kb.hp : cd.hp;
     s += statBadges(x, y, e.atk, e.hp, atkBase, hpBase, e.maxHp, p.token);
     for (let i = 0; i < 6; i++) {
       if (e.dir[i] <= 0) continue;
@@ -913,7 +914,7 @@
       <h3>목표</h3><ul><li>상대 왕의 체력을 0으로 만들면 승리. 양쪽 왕이 같이 죽으면 남은 왕 체력 → 남은 기물 수로 판정.</li></ul>
       <h3>덱</h3><ul><li>덱은 왕 1기 포함 ${CC.DECK_RULES.size}장. 왕은 시작 보드에 놓습니다. 같은 주문은 ${CC.DECK_RULES.spellMax}장, 같은 기물은 ${CC.DECK_RULES.unitMax}장, 영웅 전용 카드는 ${CC.DECK_RULES.heroMax}장까지. 중립 카드(죽창맨·벽 세우기!·가시 함정!)는 모든 영웅이 씁니다. 로비의 '덱 편집'에서 바꾸고, 규칙에 안 맞으면 추천 덱으로 플레이합니다. 온라인에서는 각자 자기 덱을 씁니다.</li></ul>
       <h3>흐름</h3><ul><li>초기 배치: 선공은 덱의 기물을 뒤 1줄에 놓습니다. 후공은 선공의 배치를 본 뒤 뒤 2줄에 놓습니다. 양쪽의 배치 비용 상한은 각각 ${c.placeBudget}입니다. 초기 배치에서는 선언이 발동하지 않고 숙련이 오르지 않습니다.</li>
-        <li>시작 손패 ${c.handStart}장, 멀리건 ${c.mulligan}회.${c.secondCoin ? ' 후공은 멀리건이 끝난 뒤 동전(0코스트, 이번 턴 행동권 +1, 1회용)을 받습니다.' : ''}</li>
+        <li>시작 손패 ${c.handStart}장(후공은 ${c.handStart + (c.secondExtraDraw || 0)}장), 멀리건 ${c.mulligan}회.${c.secondCoin ? ' 후공은 멀리건이 끝난 뒤 동전(0코스트, 이번 턴 행동권 +1, 1회용)을 받습니다.' : ''}</li>
         <li>행동권은 1턴 1, 2턴 2, 3턴부터 3. 받은 기본 행동권만큼 카드를 뽑습니다(손패 상한 ${c.handMax}장, 넘치면 덱 맨 아래로).</li>
         <li>턴을 마치면 <b>턴을 마친 쪽 기물만</b> 자동 행동합니다.</li></ul>
       <h3>행동권으로 하는 일</h3><ul><li>카드 사용: 기물은 내 진영(뒤 3줄) 빈 칸에, 주문은 대상에. 쓴 카드는 덱 맨 아래로 돌아갑니다(소멸 제외).</li>

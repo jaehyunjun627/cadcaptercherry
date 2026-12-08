@@ -249,6 +249,9 @@
     }
   }
 
+  // 왕 기본 스탯: 룰 설정값, 영웅에 king 덮어쓰기가 있으면 그 값
+  const kingBase = (cfg, heroId) => Object.assign({ atk: cfg.kingAtk, hp: cfg.kingHp, rng: cfg.kingRng }, HEROES[heroId].king || {});
+
   // ── 게임 생성 ──
   function newGame(opt) {
     const cfg = Object.assign({}, DEFAULT_CFG, opt.cfg || {});
@@ -274,7 +277,7 @@
         deaths: 0, undeadDeaths: 0, placeSpent: 0,
       };
       addPiece(st, side, 'king', CENTER.c, side === 'A' ? MAXD : 0, {
-        king: true, race: hero.race === 'undead' ? null : hero.race, atk: cfg.kingAtk, hp: cfg.kingHp, rng: cfg.kingRng, mv: 0,
+        king: true, race: hero.race === 'undead' ? null : hero.race, ...kingBase(cfg, heroId), mv: 0,
       });
     }
     plantTrees(st, Math.max(0, Math.min(TREE_HALF.length, Math.floor((cfg.treeCount || 0) / 2))));
@@ -642,7 +645,7 @@
         if (side === st.first) st.active = other(side);
         else {
           st.phase = 'mulligan';
-          for (const s of [st.first, other(st.first)]) draw(st, s, cfg.handStart);
+          for (const s of [st.first, other(st.first)]) draw(st, s, cfg.handStart + (s === st.first ? 0 : (cfg.secondExtraDraw || 0)));
           st.active = st.first;
           log(st, '멀리건 단계 — 바꿀 카드를 고르세요');
         }
@@ -994,7 +997,7 @@
     DECK_RULES: DATA.DECK_RULES, poolFor: DATA.poolFor, deckLimit: DATA.deckLimit, validateDeck: DATA.validateDeck,
     other, key, inGrid, valid, dirVec, hexDist, depth, ring, sectors,
     newGame, apply, check, preview, eff, inRange, enemiesInRange, reachable, attackablesFrom,
-    targetsFor, unitCells, placementRows, cardCost, upgradeCost, upgradesLeft, inSudden, suddenDamage, pieceAt, pieceById, kingOf, nameOf, heroName, sideName, clone, linkCount, manualMoveRange,
+    targetsFor, kingBase, unitCells, placementRows, cardCost, upgradeCost, upgradesLeft, inSudden, suddenDamage, pieceAt, pieceById, kingOf, nameOf, heroName, sideName, clone, linkCount, manualMoveRange,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = ENGINE;
   else root.CC = ENGINE;

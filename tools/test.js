@@ -449,11 +449,11 @@ for (const hero of Object.keys(CC.HEROES)) {
   const enemy = put(st, 'B', 'wall', 4, 6);
   st.players.A.ap = 1;
   const upgrade = CC.apply(st, 'A', { t: 'upgrade', pid: king.id });
-  ok(upgrade.ok && king.atk === 2 && king.hp === 21 && st.players.A.ap === 0, hero + ' 왕 직접 강화');
+  ok(upgrade.ok && king.atk === 4 && king.hp === 21 && st.players.A.ap === 0, hero + ' 왕 직접 강화');
   const preview = CC.preview(st, 'A');
   const end = endA(st);
   ok(preview.some(e => e.k === 'atk' && e.pid === king.id && e.tid === enemy.id) &&
-    end.ok && enemy.dmg === 2 && king.c === 4 && king.d === 8,
+    end.ok && enemy.dmg === 4 && king.c === 4 && king.d === 8,
   hero + ' 왕이 행동권 없이 턴 종료에 제자리 공격');
 }
 for (const linkbotFuture of [true, false]) {
@@ -462,8 +462,8 @@ for (const linkbotFuture of [true, false]) {
   const link = put(st, 'A', 'linkbot', 4, 12);
   const king = CC.kingOf(st, 'A'), enemyKing = CC.kingOf(st, 'B');
   const upgrade = CC.apply(st, 'A', { t: 'upgrade', pid: link.id });
-  ok(upgrade.ok && king.race === 'robot' && CC.eff(st, king).atk === 2 &&
-    CC.eff(st, king).maxHp === 21 && CC.eff(st, enemyKing).atk === 1,
+  ok(upgrade.ok && king.race === 'robot' && CC.eff(st, king).atk === 4 &&
+    CC.eff(st, king).maxHp === 21 && CC.eff(st, enemyKing).atk === 3,
   '기술로봇 왕에게만 링크봇 공유 강화 적용 (향후 로봇 공유 ' + linkbotFuture + ')');
 }
 
@@ -524,6 +524,43 @@ for (const linkbotFuture of [true, false]) {
   b.players.A.ap = 1; give(b, 'A', 'herald'); const cu = 'Acoin'; b.players.A.hand.push({ uid: cu, id: 'coin' });
   const a = bot.nextAction(b, 'A');
   ok(a.t === 'play' && a.uid === cu, '봇은 행동권이 1 모자랄 때 동전을 씀');
+}
+
+// ── 왕 기본 스탯 · 후공 추가 손패 ──
+{
+  for (const hero of Object.keys(CC.HEROES)) {
+    const st = CC.newGame({ heroA: hero, heroB: hero === 'engineer' ? 'acrobat' : 'engineer', seed: 3 });
+    const k = CC.kingOf(st, 'A'), e = CC.eff(st, k);
+    ok(e.atk === 3 && e.maxHp === 20 && e.rng === 1, hero + ' 왕 기본 공 3 · 체 20 · 사 1');
+  }
+  const save = CC.HEROES.engineer.king;
+  CC.HEROES.engineer.king = { atk: 2, rng: 2 };
+  const ov = CC.newGame({ heroA: 'engineer', heroB: 'chessking', seed: 3 });
+  const ek = CC.kingOf(ov, 'A'), ck = CC.kingOf(ov, 'B');
+  ok(ek.atk === 2 && ek.rng === 2 && ek.hp === 20 && ck.atk === 3 && ck.rng === 1, '영웅별 왕 스탯 덮어쓰기(기술로봇 2/20/2)');
+  if (save) CC.HEROES.engineer.king = save; else delete CC.HEROES.engineer.king;
+  for (const first of ['A', 'B']) {
+    const st = CC.newGame({ heroA: 'chessking', heroB: 'engineer', seed: 5, first });
+    for (const s of [first, CC.other(first)]) CC.apply(st, s, { t: 'placeDone' });
+    const n = st.players[CC.other(first)].hand.length, m = st.players[first].hand.length;
+    ok(m === st.cfg.handStart && n === st.cfg.handStart + 1, '후공은 시작 손패 1장 더 (선공 ' + m + ', 후공 ' + n + ')');
+  }
+}
+// ── 강화 적용 범위 확인 ──
+{
+  // 일반 로봇 강화는 그 기물(그 카드 사본)만. 다른 로봇·왕은 그대로
+  const st = blank('engineer', 'chessking');
+  const a = put(st, 'A', 'laserbot', 2, 12), b = put(st, 'A', 'shieldbot', 6, 12), k = CC.kingOf(st, 'A');
+  CC.apply(st, 'A', { t: 'upgrade', pid: a.id });
+  ok(CC.eff(st, a).atk === CC.CARDS.laserbot.atk + 1 && CC.eff(st, b).atk === CC.CARDS.shieldbot.atk && CC.eff(st, k).atk === 3, '일반 로봇 강화는 그 기물만 (다른 로봇·왕 영향 없음)');
+  // 링크봇 강화는 필드의 모든 로봇 + 기술로봇 왕 + 나중 로봇. 상대 왕은 제외
+  const s2 = blank('engineer', 'chessking');
+  const l = put(s2, 'A', 'linkbot', 4, 12), r1 = put(s2, 'A', 'laserbot', 2, 12), r2 = put(s2, 'A', 'shieldbot', 6, 12), wall = put(s2, 'A', 'walltok', 4, 10);
+  CC.apply(s2, 'A', { t: 'upgrade', pid: l.id });
+  const u = give(s2, 'A', 'cannon'); s2.players.A.ap = 9; CC.apply(s2, 'A', { t: 'play', uid: u, c: 3, d: 13 });
+  const later = s2.pieces.find(p => p.card === 'cannon');
+  ok([l, r1, r2, later, CC.kingOf(s2, 'A')].every(p => { const e = CC.eff(s2, p), base = p.king ? 3 : CC.CARDS[p.card].atk; return e.atk === base + 1; }) &&
+    CC.eff(s2, wall).atk === 0 && CC.eff(s2, CC.kingOf(s2, 'B')).atk === 3, '링크봇 강화: 링크봇·필드 로봇·나중 로봇·기술로봇 왕 모두 +1 (중립 벽·상대 왕 제외)');
 }
 
 console.log(`\n${pass} 통과 · ${fail} 실패`);
