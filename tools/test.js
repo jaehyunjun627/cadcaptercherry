@@ -10,6 +10,7 @@ function blank(heroA = 'chessking', heroB = 'engineer') {
   st.phase = 'play'; st.active = 'A'; st.turnSide = 'A';
   for (const s of ['A', 'B']) { st.players[s].hand = []; st.players[s].turn = 3; st.players[s].ap = 9; }
   st.pieces = st.pieces.filter(p => p.king);
+  st.trees = {}; st.traps = [];
   return st;
 }
 function put(st, side, id, c, d) {
@@ -26,14 +27,17 @@ const hpOf = (st, p) => CC.eff(st, p).hp;
 // ── 덱 규칙 ──
 {
   ok(CC.validateDeck('chessking', CC.HEROES.chessking.deck) === null, '추천 덱은 유효');
-  ok(!!CC.validateDeck('chessking', ['gust', 'gust', 'pawn', 'pawn', 'archer', 'archer', 'knight', 'knight', 'wall', 'wall', 'queen', 'bone']), '주문 2장은 거부');
-  ok(!!CC.validateDeck('chessking', ['pawn', 'pawn', 'pawn', 'archer', 'archer', 'knight', 'knight', 'wall', 'wall', 'queen', 'bone', 'gust']), '기물 3장은 거부');
+  ok(!CC.validateDeck('chessking', ['gust', 'gust', 'pawn', 'pawn', 'pawn', 'archer', 'archer', 'knight', 'knight', 'wall', 'queen', 'bone']), '주문 2장·기물 3장은 허용');
+  ok(!!CC.validateDeck('chessking', ['gust', 'gust', 'gust', 'pawn', 'pawn', 'archer', 'archer', 'knight', 'knight', 'wall', 'queen', 'bone']), '주문 3장은 거부');
+  ok(!!CC.validateDeck('chessking', ['pawn', 'pawn', 'pawn', 'pawn', 'archer', 'archer', 'knight', 'knight', 'wall', 'queen', 'bone', 'gust']), '기물 4장은 거부');
+  ok(!!CC.validateDeck('chessking', ['queen', 'queen', 'pawn', 'pawn', 'archer', 'archer', 'knight', 'knight', 'wall', 'wall', 'bone', 'gust']), '영웅 전용 카드 2장은 거부');
+  ok(!CC.validateDeck('engineer', ['spearman', 'spearman', 'spearman', 'wallup', 'wallup', 'spike', 'linkbot', 'linkbot', 'laserbot', 'laserbot', 'merge', 'bone']), '중립 카드는 모든 영웅이 사용');
   ok(!!CC.validateDeck('chessking', ['linkbot', 'pawn', 'archer', 'archer', 'knight', 'knight', 'wall', 'wall', 'queen', 'queen', 'bone', 'gust']), '다른 종족 기물은 거부');
   ok(!!CC.validateDeck('engineer', ['harvest', 'linkbot', 'linkbot', 'smashbot', 'smashbot', 'laserbot', 'laserbot', 'vroombot', 'vroombot', 'cannon', 'cannon', 'gust']), '다른 영웅 전용 카드는 거부');
   ok(!!CC.validateDeck('chessking', ['pawn']), '장수 부족은 거부');
-  const bad = ['gust', 'gust', 'pawn', 'pawn', 'archer', 'archer', 'knight', 'knight', 'wall', 'wall', 'queen', 'bone'];
+  const bad = ['gust', 'gust', 'gust', 'pawn', 'pawn', 'archer', 'archer', 'knight', 'knight', 'wall', 'queen', 'bone'];
   const st = CC.newGame({ heroA: 'chessking', heroB: 'engineer', decks: { A: bad } });
-  ok(st.players.A.deck.length === 12 && st.players.A.deck.filter(x => x.id === 'gust').length <= 1, '잘못된 덱은 추천 덱으로 대체');
+  ok(st.players.A.deck.length === 12 && st.players.A.deck.filter(x => x.id === 'gust').length <= 2, '잘못된 덱은 추천 덱으로 대체');
 }
 // ── 체스 ──
 {
@@ -229,5 +233,77 @@ const hpOf = (st, p) => CC.eff(st, p).hp;
   }
   ok(errs === 0, '무작위 덱 200판 오류 없음');
 }
+// ── 보드·나무 ──
+{
+  ok(CC.ALL_CELLS.length === 69, '넓힌 보드 69칸');
+  for (let seed = 1; seed <= 40; seed++) {
+    const st = CC.newGame({ heroA: 'chessking', heroB: 'engineer', seed });
+    const ks = Object.keys(st.trees);
+    if (ks.length !== 8) { ok(false, '나무 8그루 (seed ' + seed + ')'); break; }
+    const sym = ks.every(k => { const [c, d] = k.split(',').map(Number); return st.trees[(CC.COLS - 1 - c) + ',' + (CC.MAXD - d)]; });
+    const front = ks.every(k => { const d = +k.split(',')[1]; return CC.depth('A', d) >= 3 && CC.depth('B', d) >= 3; });
+    if (!sym || !front) { ok(false, '나무 점대칭·최전방 (seed ' + seed + ')'); break; }
+    if (seed === 40) ok(true, '나무 8그루 · 점대칭 · 최전방 두 줄 (40판)');
+  }
+  const st0 = CC.newGame({ heroA: 'chessking', heroB: 'engineer', seed: 3, cfg: { treeCount: 0 } });
+  ok(Object.keys(st0.trees).length === 0, '나무 수 0 설정');
+}
+{
+  // 축소: 고리 R이 사라질 때 R-2 고리의 나무가 부서져 평지가 된다
+  const st = blank(); st.cfg.shrinkStart = 2; st.cfg.suddenStart = 99;
+  const ka = CC.kingOf(st, 'A'), kb = CC.kingOf(st, 'B'); ka.c = 4; ka.d = 8; kb.c = 3; kb.d = 7;
+  st.trees = { '2,6': true, '4,10': true };
+  const seen = [];
+  for (let r = 1; r <= 4; r++) { endA(st); endB(st); seen.push([!!st.trees['2,6'], !!st.trees['4,10']].join('/')); }
+  ok(seen.join(' ') === 'true/true true/true false/true false/false' && !st.removed['4,10'], '축소에 맞춰 나무가 안쪽 고리부터 차례로 부서짐 (' + seen.join(' ') + ')');
+}
+// ── 중립 카드 ──
+{
+  const st = blank();
+  const sp = put(st, 'A', 'spearman', 4, 12); const f = put(st, 'B', 'wall', 4, 8); const side1 = put(st, 'B', 'wall', 5, 11);
+  ok(CC.inRange(st, sp, f) && !CC.inRange(st, sp, side1), '죽창맨: 12시 두 칸만 공격');
+  const far = put(st, 'B', 'wall', 4, 6);
+  ok(!CC.inRange(st, sp, far), '죽창맨: 세 칸은 닿지 않음');
+}
+{
+  const st = blank();
+  const uid = give(st, 'A', 'wallup');
+  ok(!CC.apply(st, 'A', { t: 'play', uid, cells: [{ c: 4, d: 8 }, { c: 4, d: 12 }] }).ok, '벽 세우기: 떨어진 두 칸은 거부');
+  const r = CC.apply(st, 'A', { t: 'play', uid, cells: [{ c: 4, d: 8 }, { c: 5, d: 9 }] });
+  const ws = st.pieces.filter(p => p.card === 'walltok');
+  ok(r.ok && ws.length === 2 && ws.every(p => p.side === 'A' && CC.eff(st, p).hp === 6), '벽 세우기: 체력 6 벽 둘');
+  // 유령은 벽을 못 넘는다: 벽 두 개 + 나무로 막힌 통로
+  const st2 = blank('acrobat', 'chessking');
+  const g = put(st2, 'A', 'ghost', 0, 8);
+  const reach = CC.reachable(st2, g).length;
+  put(st2, 'B', 'walltok', 1, 7); put(st2, 'B', 'walltok', 1, 9); put(st2, 'B', 'walltok', 0, 6); put(st2, 'B', 'walltok', 0, 10);
+  st2.pieces.filter(p => p.card === 'walltok').forEach(p => p.abil = ['noAct', 'solid']);
+  ok(reach > 0 && CC.reachable(st2, g).length === 0, '스르륵 유령도 벽은 뛰어넘지 못함');
+  const st3 = blank('acrobat', 'chessking');
+  const g3 = put(st3, 'A', 'ghost', 0, 8);
+  put(st3, 'B', 'pawn', 1, 7); put(st3, 'B', 'pawn', 1, 9); put(st3, 'B', 'pawn', 0, 6); put(st3, 'B', 'pawn', 0, 10);
+  ok(CC.reachable(st3, g3).length > 0, '유령은 일반 기물은 뛰어넘음');
+}
+{
+  const st = blank('chessking', 'engineer');
+  const uid = give(st, 'A', 'spike');
+  ok(CC.apply(st, 'A', { t: 'play', uid, c: 4, d: 6 }).ok && st.traps.length === 1, '가시 함정 설치');
+  const pv = CC.preview(st, 'B', 'B');
+  ok(!pv.some(e => e.k === 'trap'), '상대 미리보기에는 함정이 안 보임');
+  const v = put(st, 'B', 'vroombot', 4, 4);
+  st.active = 'B'; st.turnSide = 'B';
+  const r = CC.apply(st, 'B', { t: 'end' });
+  ok(r.ok && r.ev.some(e => e.k === 'trap') && v.dmg === 3 && st.traps.length === 0, '가시 함정: 밟으면 3 피해, 한 번');
+}
+{
+  const st = blank('chessking', 'engineer');
+  const uid = give(st, 'A', 'spike');
+  CC.apply(st, 'A', { t: 'play', uid, c: 4, d: 6 });
+  const sk = put(st, 'B', 'laserbot', 4, 4); sk.hp = 3;
+  st.active = 'B'; st.turnSide = 'B';
+  const r = CC.apply(st, 'B', { t: 'end' });
+  ok(r.ok && !alive(st, sk), '가시 함정으로 죽은 기물은 공격하지 않음');
+}
+
 console.log(`\n${pass} 통과 · ${fail} 실패`);
 process.exit(fail ? 1 : 0);

@@ -14,7 +14,7 @@
     if (st.phase === 'place') {
       const left = cfg.placeBudget - pl.placeSpent;
       const cands = pl.deck.filter(x => CARDS[x.id].type === 'unit' && CARDS[x.id].cost <= left && !CARDS[x.id].hero);
-      const cells = CC.unitCells(st, side, true).sort((a, b) => Math.abs(a.c - 3) - Math.abs(b.c - 3));
+      const cells = CC.unitCells(st, side, true).sort((a, b) => Math.abs(a.c - CC.CENTER.c) - Math.abs(b.c - CC.CENTER.c));
       if (cands.length && cells.length) {
         const c = cands[Math.floor(Math.random() * cands.length)];
         const cell = cells[Math.min(cells.length - 1, Math.floor(Math.random() * 3))];
@@ -101,6 +101,20 @@
         if (sc > bs) { bs = sc; best = x; }
       }
       if (best && bs >= (id === 'whirl' ? 4 : 3)) return { t: 'play', uid: c.uid, c: best.c, d: best.d };
+    }
+    // 벽·함정: 내 왕에 가장 가까운 적의 다음 걸음 칸을 막거나 노린다
+    const threat = myKing && foes.filter(p => !p.king).sort((a, b) => CC.hexDist(a, myKing) - CC.hexDist(b, myKing))[0];
+    const empty = x => CC.valid(st, x.c, x.d) && !CC.pieceAt(st, x.c, x.d) && !(st.traps || []).some(t => t.side === side && t.c === x.c && t.d === x.d);
+    const stepCells = q => CC.DIRV.map(v => ({ c: q.c + v[0], d: q.d + v[1] })).filter(empty).sort((a, b) => CC.hexDist(a, myKing) - CC.hexDist(b, myKing));
+    const wallup = has('wallup');
+    if (wallup && threat && CC.hexDist(threat, myKing) <= 4) {
+      const a1 = stepCells(threat)[0];
+      if (a1) { const a2 = stepCells(a1).find(y => CC.hexDist(y, a1) === 1 && !(y.c === threat.c && y.d === threat.d)); if (a2) return { t: 'play', uid: wallup.uid, cells: [a1, a2] }; }
+    }
+    const spike = has('spike');
+    if (spike && threat && CC.hexDist(threat, myKing) <= 7) {
+      const x = stepCells(threat)[0];
+      if (x) return { t: 'play', uid: spike.uid, c: x.c, d: x.d };
     }
     const gust = has('gust');
     if (gust && myKing) {

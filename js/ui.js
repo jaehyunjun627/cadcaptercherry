@@ -12,7 +12,13 @@
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
   };
   const COL = { A: '#2b78e4', B: '#e0563b' };
-  const RACE_KO = { chess: '체스', robot: '로봇', undead: '언데드' };
+  // 픽셀 아이콘 (assets/icons). 없는 카드(합체봇·중립 카드)는 글자로 표시한다.
+  const ICONS = new Set('linkbot smashbot laserbot spanner boombot magnet scrapbot vroombot shieldbot cannon spinbot skeleton minisk summoner bonearcher tomb rat bomb ghoul digger ghost vampire bonemage giant pawn archer knight wall herald bishop rook banner trumpeter guard queen king_engineer king_acrobat king_chessking'.split(' '));
+  function iconOf(card, king, hero) {
+    const id = king ? 'king_' + hero : card === 'pawntok' ? 'pawn' : card;
+    return ICONS.has(id) ? 'assets/icons/' + id + '.svg' : null;
+  }
+  const RACE_KO = { chess: '체스', robot: '로봇', undead: '언데드', neutral: '중립' };
   const LOG_KEY = 'cardchess.logs.v1';
 
   const S = {
@@ -197,7 +203,7 @@
   const HEXP = [0, 1, 2, 3, 4, 5].map(i => [Math.cos(i * Math.PI / 3), Math.sin(i * Math.PI / 3)]);
   const hexPts = (x, y, r) => HEXP.map(([a, b]) => (x + a * r).toFixed(3) + ',' + (y + b * r).toFixed(3)).join(' ');
   function projector(view) {
-    return (c, d) => { if (view === 'B') { c = 6 - c; d = 14 - d; } return [c * 1.5 + 1, d * 0.8660254 + 0.8660254]; };
+    return (c, d) => { if (view === 'B') { c = CC.COLS - 1 - c; d = CC.MAXD - d; } return [c * 1.5 + 1, d * 0.8660254 + 0.8660254]; };
   }
   function evSvg(st, P, evs, kind) {
     const stroke = kind === 'pre' ? '#14315f' : '#ff8a3d', op = kind === 'pre' ? 0.9 : 0.75;
@@ -223,28 +229,59 @@
     }
     return out + '</g>';
   }
+  // 기물: 밝은 원판 + 진영 색 테두리 + 아이콘. 공격력은 금색 마름모(왼쪽 아래), 체력은 빨간 하트(오른쪽 아래).
+  // 숫자 색: 공격력이 기본보다 높으면 초록·낮으면 빨강, 체력이 깎이면 노랑·기본보다 높으면 연초록.
+  function statBadges(x, y, atk, hp, atkBase, hpBase, maxHp, small) {
+    const f = n => n.toFixed(2), k = small ? 0.85 : 1;
+    const ax = x - 0.5 * k, ay = y + 0.46 * k, hx = x + 0.5 * k, hy = y + 0.46 * k, R = 0.3 * k;
+    const fs = v => (String(v).length > 1 ? 0.27 : 0.34) * k;
+    const atkCol = atkBase == null || atk === atkBase ? '#2a1d10' : atk > atkBase ? '#0b6b2a' : '#b3261e';
+    const hpCol = hp < maxHp ? '#ffe066' : hpBase != null && maxHp > hpBase ? '#c9ffb5' : '#ffffff';
+    let s = `<polygon points="${f(ax)},${f(ay - R * 1.08)} ${f(ax + R)},${f(ay)} ${f(ax)},${f(ay + R * 1.08)} ${f(ax - R)},${f(ay)}" fill="#f6b83c" stroke="#2a1d10" stroke-width="0.035"/>`;
+    s += `<text class="lbl" x="${f(ax)}" y="${f(ay + 0.01)}" font-size="${fs(atk)}" fill="${atkCol}">${atk}</text>`;
+    const h = R * 1.05; // 하트
+    s += `<path d="M${f(hx)},${f(hy + h * 0.95)} C${f(hx - h * 1.5)},${f(hy + h * 0.05)} ${f(hx - h * 0.9)},${f(hy - h * 1.05)} ${f(hx)},${f(hy - h * 0.4)} C${f(hx + h * 0.9)},${f(hy - h * 1.05)} ${f(hx + h * 1.5)},${f(hy + h * 0.05)} ${f(hx)},${f(hy + h * 0.95)}Z" fill="#e0384f" stroke="#2a1d10" stroke-width="0.035"/>`;
+    s += `<text class="lbl" x="${f(hx)}" y="${f(hy - 0.01)}" font-size="${fs(hp)}" fill="${hpCol}" stroke="#2a1d10" stroke-width="0.04" paint-order="stroke">${hp}</text>`;
+    return s;
+  }
+  function discSvg(x, y, r, side, king, icon, label, token) {
+    const f = n => n.toFixed(2);
+    let s = `<circle cx="${x}" cy="${f(y + 0.07)}" r="${r}" fill="#0005"/>`;
+    s += `<circle cx="${x}" cy="${y}" r="${r}" fill="${icon ? '#f3ead7' : COL[side]}" stroke="${COL[side]}" stroke-width="${icon ? 0.13 : 0.07}"/>`;
+    if (icon) {
+      const w = r * 2.32;
+      s += `<image href="${icon}" x="${f(x - w / 2)}" y="${f(y - w / 2 - 0.02)}" width="${f(w)}" height="${f(w)}" clip-path="url(#pclip)" preserveAspectRatio="xMidYMid meet" style="image-rendering:pixelated"/>`;
+    } else s += `<text class="lbl" x="${x}" y="${f(y - 0.06)}" font-size="${token ? 0.42 : 0.56}" fill="#fff">${esc(label)}</text>`;
+    if (king) s += `<circle cx="${x}" cy="${y}" r="${f(r + 0.09)}" fill="none" stroke="#f2c14e" stroke-width="0.09"/>`;
+    return s;
+  }
   function pieceSvg(st, P, p, view) {
     const e = CC.eff(st, p), [x, y] = P(p.c, p.d);
-    const r = p.king ? 0.72 : p.token ? 0.5 : 0.62;
-    const label = p.king ? '왕' : CARDS[p.card].short;
+    const r = p.king ? 0.72 : p.token ? 0.52 : 0.64;
+    const hero = st.players[p.side].hero, cd = CARDS[p.card];
+    const label = p.king ? '왕' : cd.short;
     let s = `<g class="pc" data-pid="${p.id}">`;
-    s += `<circle cx="${x}" cy="${(y + 0.07).toFixed(2)}" r="${r}" fill="#0004"/>`;
-    s += `<circle cx="${x}" cy="${y}" r="${r}" fill="${COL[p.side]}" stroke="${p.king ? '#f2c14e' : '#fff'}" stroke-width="${p.king ? 0.13 : 0.07}"/>`;
-    s += `<circle cx="${x}" cy="${(y - r * 0.35).toFixed(2)}" r="${(r * 0.55).toFixed(2)}" fill="#fff" opacity="0.13"/>`;
-    s += `<text class="lbl" x="${x}" y="${(y - 0.06).toFixed(2)}" font-size="${p.token ? 0.42 : 0.56}" fill="#fff">${label}</text>`;
-    s += `<circle cx="${(x - 0.48).toFixed(2)}" cy="${(y + 0.44).toFixed(2)}" r="0.27" fill="#f2c14e" stroke="#2a1d10" stroke-width="0.03"/><text class="lbl" x="${(x - 0.48).toFixed(2)}" y="${(y + 0.45).toFixed(2)}" font-size="0.34" fill="#2a1d10">${e.atk}</text>`;
-    const hurt = e.hp < e.maxHp;
-    s += `<circle cx="${(x + 0.48).toFixed(2)}" cy="${(y + 0.44).toFixed(2)}" r="0.27" fill="${hurt ? '#ff6b4a' : '#fff'}" stroke="#2a1d10" stroke-width="0.03"/><text class="lbl" x="${(x + 0.48).toFixed(2)}" y="${(y + 0.45).toFixed(2)}" font-size="0.34" fill="${hurt ? '#fff' : '#2a1d10'}">${e.hp}</text>`;
+    s += discSvg(x, y, r, p.side, p.king, iconOf(p.card, p.king, hero), label, p.token);
+    const atkBase = p.king ? st.cfg.kingAtk : p.card === 'mergebot' ? null : cd.atk;
+    const hpBase = p.king ? st.cfg.kingHp : p.card === 'mergebot' ? null : cd.hp;
+    s += statBadges(x, y, e.atk, e.hp, atkBase, hpBase, e.maxHp, p.token);
     for (let i = 0; i < 6; i++) {
       if (e.dir[i] <= 0) continue;
       const v = CC.dirVec(p.side, i), [nx, ny] = P(p.c + v[0], p.d + v[1]);
-      const ux = (nx - x) / 1.732, uy = (ny - y) / 1.732, bx = x + ux * 0.84, by = y + uy * 0.84;
+      const ux = (nx - x) / 1.732, uy = (ny - y) / 1.732, bx = x + ux * 0.86, by = y + uy * 0.86;
       s += `<polygon points="${(bx + ux * 0.2).toFixed(2)},${(by + uy * 0.2).toFixed(2)} ${(bx - uy * 0.14).toFixed(2)},${(by + ux * 0.14).toFixed(2)} ${(bx + uy * 0.14).toFixed(2)},${(by - ux * 0.14).toFixed(2)}" fill="#f2c14e" stroke="#2a1d10" stroke-width="0.02"/>`;
       if (e.dir[i] > 1) s += `<text class="lbl" x="${(bx + ux * 0.42).toFixed(2)}" y="${(by + uy * 0.42).toFixed(2)}" font-size="0.26" fill="#2a1d10">${e.dir[i]}</text>`;
     }
-    if (p.manual) s += `<circle cx="${(x + 0.5).toFixed(2)}" cy="${(y - 0.46).toFixed(2)}" r="0.12" fill="#8a8a8a" stroke="#fff" stroke-width="0.03"/>`;
+    if (p.manual) s += `<circle cx="${(x + 0.52).toFixed(2)}" cy="${(y - 0.5).toFixed(2)}" r="0.12" fill="#8a8a8a" stroke="#fff" stroke-width="0.03"/>`;
     return s + '</g>';
   }
+  // 가시 함정: 주인에게만 보인다
+  function trapSvg(x, y) {
+    const f = n => n.toFixed(2); let s = '<g pointer-events="none" opacity="0.9">';
+    for (const [dx, dy] of [[-0.28, 0.12], [0, -0.1], [0.28, 0.12]]) s += `<polygon points="${f(x + dx - 0.13)},${f(y + dy + 0.18)} ${f(x + dx)},${f(y + dy - 0.22)} ${f(x + dx + 0.13)},${f(y + dy + 0.18)}" fill="#c9c9d6" stroke="#5a1020" stroke-width="0.04"/>`;
+    return s + `<text class="lbl" x="${x}" y="${f(y + 0.5)}" font-size="0.22" fill="#5a1020">함정</text></g>`;
+  }
+  function trapViewer() { const st = S.st; if (!st || st.phase === 'over') return null; return S.mode === 'hot' ? (S.curtain ? st.active : null) : actingSide(); }
   // 나무: 풀밭 칸 위의 나무. 기물이 설 수 없다.
   function treeSvg(x, y, marked) {
     const f = n => n.toFixed(2);
@@ -259,8 +296,8 @@
   function boardSvg(st, view, opt) {
     opt = opt || {};
     const P = projector(view);
-    let s = `<svg id="${opt.id || 'board'}" class="bd" viewBox="-1.5 -1.7 14 17.3" role="img" aria-label="육각 보드">`;
-    s += `<defs><pattern id="hatch" width="0.4" height="0.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="0.4" height="0.4" fill="#f3d0c6"/><rect width="0.18" height="0.4" fill="#e9795f"/></pattern>`;
+    let s = `<svg id="${opt.id || 'board'}" class="bd" viewBox="-1.3 -1.6 ${((CC.COLS - 1) * 1.5 + 4.6).toFixed(1)} ${(CC.MAXD * 0.8660254 + 4.9).toFixed(1)}" role="img" aria-label="육각 보드">`;
+    s += `<defs><clipPath id="pclip" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".43"/></clipPath><pattern id="hatch" width="0.4" height="0.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="0.4" height="0.4" fill="#f3d0c6"/><rect width="0.18" height="0.4" fill="#e9795f"/></pattern>`;
     for (const [id, col] of [['pre', '#14315f'], ['last', '#ff8a3d'], ['atk', '#d7263d']])
       s += `<marker id="m-${id}" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="${col}"/></marker>`;
     s += `</defs>`;
@@ -268,11 +305,13 @@
     for (const x of CC.ALL_CELLS) {
       const [px, py] = P(x.c, x.d), k = CC.key(x.c, x.d);
       if (st.removed[k]) { s += `<polygon points="${hexPts(px, py, 0.97)}" fill="#1a1220" stroke="#4a3a55" stroke-width="0.03" stroke-dasharray="0.1 0.1"/>`; continue; }
-      if (st.trees && st.trees[k]) { s += treeSvg(px, py, st.marked[k]); continue; }
+      if (st.trees && st.trees[k]) { s += treeSvg(px, py, st.marked[k] || (st.treeMarked && st.treeMarked[k])); continue; }
       const z = CC.depth('A', x.d) <= 2 ? 'zA' : CC.depth('B', x.d) <= 2 ? 'zB' : '';
       s += `<polygon class="cell ${z}${st.marked[k] ? ' marked' : ''}" points="${hexPts(px, py, 0.97)}" data-c="${x.c}" data-d="${x.d}"/>`;
       if (hl.range && hl.range.has(k)) s += `<polygon class="hl" style="fill:#e5484d;opacity:.2" points="${hexPts(px, py, 0.9)}"/>`;
       if (hl.cells && hl.cells.has(k)) s += `<polygon class="hl" points="${hexPts(px, py, 0.78)}"/>`;
+      const tv = opt.id === 'art' ? undefined : trapViewer();
+      if (tv !== undefined && (st.traps || []).some(t => t.c === x.c && t.d === x.d && (tv === null || t.side === tv))) s += trapSvg(px, py);
     }
     if (opt.showLast && st.lastEvents && st.lastEvents.length) s += evSvg(st, P, st.lastEvents, 'last');
     for (const p of st.pieces) s += pieceSvg(st, P, p, view);
@@ -315,6 +354,11 @@
         if (info.kind === 'cell') {
           if (info.ally && pd.at) { hl.dest = pd.at; heraldCands(st, side).forEach(id => hl.cand.add(id)); }
           else add(info.cells);
+        } else if (info.kind === 'emptyCell') add(info.cells);
+        else if (info.kind === 'cells2') {
+          const ch = pd.cells || [];
+          if (!ch.length) add(info.cells);
+          else { hl.dest = ch[0]; add(info.cells.filter(x => CC.hexDist(x, ch[0]) === 1)); }
         } else if (info.kind === 'anyCell') {
           add(CC.ALL_CELLS.filter(x => !st.removed[CC.key(x.c, x.d)] && !(st.trees && st.trees[CC.key(x.c, x.d)])));
           if (pd.at) {
@@ -365,7 +409,7 @@
   const RM = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const NS = 'http://www.w3.org/2000/svg';
   const FX = { seq: null, gid: null, until: 0, layer: null };
-  const FXCOL = { spell: '#b98cff', bomb: '#ff9a3c', wheel: '#f4ead2', sudden: '#ff3d6e' };
+  const FXCOL = { spell: '#b98cff', bomb: '#ff9a3c', wheel: '#f4ead2', sudden: '#ff3d6e', spike: '#e6e6f0' };
   function svgEl(tag, attrs, parent) {
     const e = document.createElementNS(NS, tag);
     for (const k in attrs) e.setAttribute(k, attrs[k]);
@@ -396,7 +440,7 @@
     if (FX.gid !== gid) { FX.gid = gid; FX.seq = null; }
     if (FX.seq === st.seq || (S.mode === 'hot' && S.curtainFor)) return; // 가림막 뒤에서는 아껴 뒀다가 재생
     FX.seq = st.seq;
-    const evs = (st.lastEvents || []).filter(e => ((e.k === 'atk' || e.k === 'sudden') && e.dmg > 0) || e.k === 'die' || e.k === 'blast');
+    const evs = (st.lastEvents || []).filter(e => ((e.k === 'atk' || e.k === 'sudden') && e.dmg > 0) || e.k === 'die' || e.k === 'blast' || e.k === 'trap' || e.k === 'treebreak');
     if (!evs.length) return;
     const L = fxLayer(); if (!L) return;
     const P = projector(viewSide());
@@ -413,6 +457,10 @@
         t += gap + travel + Math.min(dmg, 10) * 14; // 큰 타격일수록 잠깐 더 멈춘다(히트스톱)
       } else if (e.k === 'blast') {
         later(at, () => blastFx(L, P, e)); t += gap * 0.6;
+      } else if (e.k === 'trap') {
+        later(at, () => trapFx(L, P, e)); t += gap * 0.3;
+      } else if (e.k === 'treebreak') {
+        later(at, () => e.cells.forEach(k => { const [c, d] = k.split(',').map(Number); leafFx(L, P, c, d); })); t += gap;
       } else if (e.k === 'die') {
         later(at, () => deathFx(L, P, e, ghosts[e.pid])); t += gap * 0.7;
       }
@@ -420,12 +468,11 @@
     FX.until = Date.now() + t + 450;
   }
   function ghostPiece(L, P, e) {
-    const [x, y] = P(e.at.c, e.at.d), r = e.king ? 0.72 : e.token ? 0.5 : 0.62;
+    const [x, y] = P(e.at.c, e.at.d), r = e.king ? 0.72 : e.token ? 0.52 : 0.64;
     const g = svgEl('g', { class: 'ghost' }, L);
     g.style.transformOrigin = `${x}px ${y}px`;
-    svgEl('circle', { cx: x, cy: y, r, fill: COL[e.side], stroke: e.king ? '#f2c14e' : '#fff', 'stroke-width': e.king ? 0.13 : 0.07 }, g);
-    const tx = svgEl('text', { x, y: y - 0.06, 'font-size': e.token ? 0.42 : 0.56, fill: '#fff' }, g);
-    tx.textContent = e.king ? '왕' : (CARDS[e.card] ? CARDS[e.card].short : '?');
+    const hero = S.st && S.st.players[e.side].hero;
+    g.innerHTML = discSvg(x, y, r, e.side, e.king, iconOf(e.card, e.king, hero), e.king ? '왕' : (CARDS[e.card] ? CARDS[e.card].short : '?'), e.token);
     return g;
   }
   function shake(dmg) {
@@ -513,6 +560,26 @@
     anim(c, [{ transform: 'scale(.1)' + (e.fx === 'whirl' ? ' rotate(0deg)' : ''), opacity: 0.55 }, { transform: 'scale(1)' + (e.fx === 'whirl' ? ' rotate(200deg)' : ''), opacity: 0 }], { duration: 420 });
     drop(c, 460);
   }
+  function trapFx(L, P, e) {
+    if (RM) return;
+    const [x, y] = P(e.at.c, e.at.d);
+    for (let i = 0; i < 5; i++) {
+      const dx = (i - 2) * 0.2, sp = svgEl('polygon', { points: `${x + dx - 0.1},${y + 0.3} ${x + dx},${y - 0.35} ${x + dx + 0.1},${y + 0.3}`, fill: '#e6e6f0', stroke: '#5a1020', 'stroke-width': 0.04 }, L);
+      sp.style.transformOrigin = `${x + dx}px ${y + 0.3}px`;
+      anim(sp, [{ transform: 'scaleY(0)', opacity: 1 }, { transform: 'scaleY(1.3)', opacity: 1, offset: 0.3 }, { transform: 'scaleY(1)', opacity: 0 }], { duration: 520 });
+      drop(sp, 560);
+    }
+  }
+  function leafFx(L, P, c, d) {
+    if (RM) return;
+    const [x, y] = P(c, d);
+    for (let i = 0; i < 10; i++) {
+      const a = Math.random() * Math.PI * 2, dist = 0.6 + Math.random() * 0.7;
+      const lf = svgEl('ellipse', { cx: x, cy: y, rx: 0.12, ry: 0.07, fill: i % 3 ? '#4c9c43' : '#8a5a32' }, L);
+      anim(lf, [{ transform: 'translate(0,0) rotate(0deg)', opacity: 1 }, { transform: `translate(${Math.cos(a) * dist}px,${Math.sin(a) * dist + 0.4}px) rotate(${Math.random() * 360}deg)`, opacity: 0 }], { duration: 700 + Math.random() * 300 });
+      drop(lf, 1050);
+    }
+  }
   function deathFx(L, P, e, g) {
     const [x, y] = P(e.at.c, e.at.d), col = COL[e.side], heavy = e.king ? 2 : 1;
     if (g) {
@@ -579,8 +646,7 @@
       `<label>${lab}<input type="number" data-cfg="${k}" min="${mn}" max="${mx}" step="${step || 1}" value="${S.cfg[k]}"></label>`).join('') +
       `<label>턴 타이머<input type="checkbox" data-cfgb="timer" ${S.cfg.timer ? 'checked' : ''}></label>
        <label>링크봇 강화가 나중 로봇에도 적용<input type="checkbox" data-cfgb="linkbotFuture" ${S.cfg.linkbotFuture ? 'checked' : ''}></label>
-       <label>같은 기물은 한 턴에 '행동' 1번<input type="checkbox" data-cfgb="manualOncePerPiece" ${S.cfg.manualOncePerPiece ? 'checked' : ''}></label>
-       <label>중앙 나무 2그루<input type="checkbox" data-cfgb="trees" ${S.cfg.trees ? 'checked' : ''}></label>`;
+       <label>같은 기물은 한 턴에 '행동' 1번<input type="checkbox" data-cfgb="manualOncePerPiece" ${S.cfg.manualOncePerPiece ? 'checked' : ''}></label>`;
     app.innerHTML = `<div class="lobby">
       <div class="hero-band">
         <div><h1>카드체스</h1>
@@ -654,6 +720,7 @@
       <span class="cost">${cost}</span>
       <span class="nm">${esc(cd.name)}</span>
       <span class="tp">${cd.type === 'unit' ? RACE_KO[cd.race] + ' 기물' : '주문'}${cd.hero ? ' · <b class="hero">영웅 전용</b>' : ''}${cd.mastery ? ' · 다음 N=' + N : ''}</span>
+      ${iconOf(card.id) ? `<span class="cart"><img src="${iconOf(card.id)}" alt=""></span>` : ''}
       ${cd.type === 'unit' ? `<span class="st"><span>공 ${cd.atk}</span><span>체 ${cd.hp}</span><span>사 ${cd.rng}</span><span>이 ${cd.mv}</span></span>` : ''}
       <span class="tx">${esc(cd.text)}</span></button>`;
   }
@@ -672,6 +739,8 @@
       const k = pd.info.kind, nm = CARDS[pd.cardId].name;
       if (k === 'cell' && pd.info.ally) return pd.at ? `${nm}: 즉시 행동할 아군 기물(초록 테두리)을 고르거나 건너뛰세요.` : `${nm}: 초록 칸에 놓은 뒤, 즉시 행동할 아군을 고릅니다.`;
       if (k === 'cell') return `${nm}: 초록 칸(내 진영 뒤 3줄)에 놓으세요.`;
+      if (k === 'emptyCell') return `${nm}: 함정을 숨길 빈 칸(초록)을 고르세요. 상대에게는 보이지 않습니다.`;
+      if (k === 'cells2') return (pd.cells || []).length ? `${nm}: 이어진 두 번째 칸(초록)을 고르세요. 첫 칸을 다시 누르면 취소.` : `${nm}: 벽을 세울 첫 칸을 고르세요.`;
       if (k === 'anyCell') return pd.at ? `${nm}: 빨간 범위의 적이 피해를 받습니다. 같은 칸을 한 번 더 누르거나 '여기에 사용'을 누르세요.` : `${nm}: 중심 칸을 고르세요 (반경 ${spellRadius(st, actingSide(), pd)}칸).`;
       if (k === 'none') return `${nm}: 대상이 없는 카드입니다. 사용하기를 누르세요.`;
       if (k === 'dir') return `${nm}: 왕 주변 화살표로 방향을 고르세요.`;
@@ -687,7 +756,7 @@
     const st = S.st, view = viewSide(), act = actingSide(), me = S.mode === 'hot' ? st.active : act, foe = CC.other(me);
     const { hl, compass } = highlights();
     let preview = [];
-    if (S.showPreview && st.phase === 'play') preview = CC.preview(st, st.active);
+    if (S.showPreview && st.phase === 'play') preview = CC.preview(st, st.active, trapViewer() || undefined);
     const pl = st.players[me];
     const msg = S.msg || hintText();
     let controls = '';
@@ -736,7 +805,7 @@
           <label><input type="checkbox" data-tg="showPreview" ${S.showPreview ? 'checked' : ''}> 턴 종료 미리보기</label>
           <label><input type="checkbox" data-tg="showLast" ${S.showLast ? 'checked' : ''}> 직전 결과</label>
           <label><input type="checkbox" data-tg="showRange" ${S.showRange ? 'checked' : ''}> 선택 기물 사거리</label>
-          <span class="legend"><span><i style="background:#14315f"></i>이번 턴 끝 예상</span><span><i style="background:#ff8a3d"></i>직전 결과</span><span><i style="background:#e9795f"></i>다음 축소</span></span>
+          <span class="legend"><span><i style="background:#14315f"></i>이번 턴 끝 예상</span><span><i style="background:#ff8a3d"></i>직전 결과</span><span><i style="background:#e9795f"></i>다음 축소·부서질 나무</span><span><b style="color:#f6b83c">◆</b>공격 <b style="color:#e0384f">♥</b>체력 · 초록=강화, 노랑=다침</span></span>
           <span class="sub">${st.round}라운드 · 축소 ${st.cfg.shrinkStart}R · 서든데스 ${st.cfg.suddenStart}R</span>
         </div>
         ${controls}${handHtml}${actions}
@@ -786,17 +855,18 @@
     hero.deck.forEach(id => (rec[id] = (rec[id] || 0) + 1));
     const err = CC.validateDeck(h, list), pool = CC.poolFor(h);
     const sorter = (a, b) => cardCostIn(CARDS[a]) - cardCostIn(CARDS[b]) || CARDS[a].name.localeCompare(CARDS[b].name, 'ko');
-    const groups = [['영웅 전용', id => CARDS[id].hero], [RACE_KO[hero.race] + ' 기물', id => !CARDS[id].hero && CARDS[id].type === 'unit'], ['공용 주문', id => !CARDS[id].hero && CARDS[id].type === 'spell']];
+    const groups = [['영웅 전용 (1장)', id => CARDS[id].hero], [RACE_KO[hero.race] + ' 기물', id => !CARDS[id].hero && CARDS[id].type === 'unit' && CARDS[id].race !== 'neutral'], ['중립 기물', id => CARDS[id].race === 'neutral'], ['공용 주문', id => !CARDS[id].hero && CARDS[id].type === 'spell']];
     const row = id => {
       const cd = CARDS[id], n = cnt[id] || 0, max = Math.min(cd.type === 'spell' ? R.spellMax : R.unitMax, cd.hero ? R.heroMax : 9);
       const stat = cd.type === 'unit' ? `공 ${cd.atk} · 체 ${cd.hp} · 사 ${cd.rng} · 이 ${cd.mv}` : '주문';
-      return `<div class="drow${n ? ' in' : ''}"><span class="cost">${cardCostIn(cd)}</span>
+      const ic = iconOf(id);
+      return `<div class="drow${n ? ' in' : ''}"><span class="cost">${cardCostIn(cd)}</span>${ic ? `<img class="dicon" src="${ic}" alt="">` : '<span class="dicon"></span>'}
         <div class="dmain"><b>${esc(cd.name)}</b> <span class="sub">${stat}</span>${rec[id] ? ` <span class="rec">추천 ×${rec[id]}</span>` : ''}<div class="dtx">${esc(cd.text)}</div></div>
         <div class="dctl"><button class="btn sm" data-act="deckm" data-id="${id}" ${n ? '' : 'disabled'} aria-label="${esc(cd.name)} 빼기">−</button><b>${n}/${max}</b><button class="btn sm" data-act="deckp" data-id="${id}" ${n < max && list.length < R.size ? '' : 'disabled'} aria-label="${esc(cd.name)} 넣기">+</button></div></div>`;
     };
     return `<div class="overlay"><div class="modal deckmodal" data-m="deck"><h2>덱 편집</h2>
       <div class="decktabs">${Object.entries(HEROES).map(([id, x]) => `<button class="btn sm${id === h ? ' pri' : ''}" data-act="deckhero" data-h="${id}">${esc(x.name)}</button>`).join('')}</div>
-      <p class="sub">덱은 ${R.size}장. 같은 주문은 ${R.spellMax}장, 같은 기물은 ${R.unitMax}장까지 넣습니다. 바꾸면 바로 저장되고, 규칙에 안 맞는 덱은 추천 덱으로 플레이됩니다.</p>
+      <p class="sub">덱은 ${R.size}장. 같은 주문은 ${R.spellMax}장, 같은 기물은 ${R.unitMax}장, 영웅 전용 카드는 ${R.heroMax}장까지 넣습니다. 바꾸면 바로 저장되고, 규칙에 안 맞는 덱은 추천 덱으로 플레이됩니다.</p>
       <div class="deckstat ${err ? 'bad' : 'ok'}"><b>${list.length}/${R.size}장</b> ${err ? esc(err) : '규칙에 맞는 덱입니다'}</div>
       ${groups.map(([t, f]) => { const ids = pool.filter(f).sort(sorter); return ids.length ? `<h3>${t}</h3>` + ids.map(row).join('') : ''; }).join('')}
       <div class="row"><button class="btn" data-act="deckreset">추천 덱으로</button><button class="btn" data-act="deckclear">모두 빼기</button><span style="flex:1"></span><button class="btn pri" data-act="deckclose">닫기</button></div></div></div>`;
@@ -828,7 +898,7 @@
     const c = S.st ? S.st.cfg : S.cfg;
     return `<div class="overlay"><div class="modal rules"><h2>규칙 요약</h2>
       <h3>목표</h3><ul><li>상대 왕의 체력을 0으로 만들면 승리. 양쪽 왕이 같이 죽으면 남은 왕 체력 → 남은 기물 수로 판정.</li></ul>
-      <h3>덱</h3><ul><li>덱은 ${CC.DECK_RULES.size}장. 같은 주문은 ${CC.DECK_RULES.spellMax}장, 같은 기물은 ${CC.DECK_RULES.unitMax}장까지. 로비의 '덱 편집'에서 바꾸고, 규칙에 안 맞으면 추천 덱으로 플레이합니다. 온라인에서는 각자 자기 덱을 씁니다.</li></ul>
+      <h3>덱</h3><ul><li>덱은 ${CC.DECK_RULES.size}장. 같은 주문은 ${CC.DECK_RULES.spellMax}장, 같은 기물은 ${CC.DECK_RULES.unitMax}장, 영웅 전용 카드는 ${CC.DECK_RULES.heroMax}장까지. 중립 카드(죽창맨·벽 세우기!·가시 함정!)는 모든 영웅이 씁니다. 로비의 '덱 편집'에서 바꾸고, 규칙에 안 맞으면 추천 덱으로 플레이합니다. 온라인에서는 각자 자기 덱을 씁니다.</li></ul>
       <h3>흐름</h3><ul><li>초기 배치: 덱에서 기물을 비용 합계 ${c.placeBudget}까지 맨 뒷열에 놓습니다. 후공은 선공 배치를 보고 놓습니다.</li>
         <li>시작 손패 ${c.handStart}장, 멀리건 ${c.mulligan}회.</li>
         <li>행동권은 1턴 1, 2턴 2, 3턴부터 3. 받은 기본 행동권만큼 카드를 뽑습니다(손패 상한 ${c.handMax}장, 넘치면 덱 맨 아래로).</li>
@@ -841,7 +911,9 @@
         <li>사거리 안에 적이 있으면 공격. 없으면 상대 왕과의 거리가 가장 줄어드는 칸으로 이동(동점 12시 → 2시 → 10시)하고, 이동 중 적이 사거리에 들어오면 멈춰서 공격합니다.</li>
         <li>대상: 사거리 안의 왕 → 체력이 가장 낮은 적 → 가장 가까운 적 → 왼쪽.</li>
         <li>기물은 다른 기물을 통과하지 못합니다. 막히면 그 자리에 섭니다.</li></ul>
-      <h3>맵</h3><ul><li>클래식 보드는 좌우가 둥근 45칸입니다. 가운데 나무 2그루는 지나가거나 기물을 놓을 수 없지만, 사거리 공격은 막지 않습니다. 밀려난 기물과 수레바퀴도 나무에서 멈춥니다.</li><li>${c.shrinkStart}라운드가 끝날 때부터 매 라운드 바깥 고리가 사라집니다. 사라질 칸은 1라운드 전에 빗금으로 표시되고, 그 칸의 기물은 왕을 포함해 파괴됩니다.</li>
+      <h3>맵</h3><ul><li>클래식 보드는 9열, 좌우가 둥근 69칸입니다. 나무 ${c.treeCount}그루가 양 진영 최전방 두 줄에 판마다 무작위로, 점대칭으로 심어집니다. 나무는 지나가거나 기물을 놓을 수 없지만, 사거리 공격은 막지 않습니다. 밀려난 기물과 수레바퀴도 나무에서 멈춥니다.</li>
+        <li>자동 이동은 나무를 돌아가는 걸음 수 기준으로 상대 왕에 가까워지는 칸을 고릅니다(비숍은 직선 거리 기준).</li>
+        <li>맵이 고리 하나를 지울 때마다, 두 고리 안쪽의 나무가 부서져 평지가 됩니다(한 라운드 전에 빗금으로 표시).</li><li>${c.shrinkStart}라운드가 끝날 때부터 매 라운드 바깥 고리가 사라집니다. 사라질 칸은 1라운드 전에 빗금으로 표시되고, 그 칸의 기물은 왕을 포함해 파괴됩니다.</li>
         <li>${c.suddenStart}라운드가 끝날 때부터 양쪽 왕이 매 라운드 ${c.suddenDmg}, ${c.suddenDmg + c.suddenInc}, … 피해를 받습니다.</li></ul>
       <h3>이번 MVP에서 정한 해석</h3><ul><li>체스 연결 보너스는 <b>바로 옆에 붙은</b> 아군 체스 기물 수만큼 적용. 체스 킹의 왕도 체스 기물로 칩니다. 연결이 끊겨 체력이 0 이하가 되면 죽습니다.</li>
         <li>링크봇 강화는 ${c.linkbotFuture ? '나중에 내는 로봇에도' : '그 순간 필드의 로봇에만'} 적용됩니다.</li>
@@ -853,6 +925,9 @@
         <li>삐딱 비숍은 2시·10시로 지그재그 전진합니다. 스르륵 유령은 기물을 뛰어넘어 이동합니다.</li>
         <li>철통 근위병은 왕을 노린 '공격'만 대신 받고(주문·폭발 제외), 방패봇은 인접 아군 로봇이 받는 모든 피해를 대신 받습니다.</li>
         <li>파이어볼·회오리는 보드의 아무 칸이나 중심으로 고릅니다(한 번 누르면 범위 표시, 같은 칸을 다시 누르면 사용).</li>
+        <li>죽창맨은 12시 방향 일직선 두 칸만 공격합니다(12시 사거리 강화만 적용).</li>
+        <li>벽 세우기!: 서로 붙은 빈 칸 두 곳 어디든. 벽은 내 토큰이라 토큰 상한에 포함되고, 상대가 공격해 부술 수 있습니다. 스르륵 유령도 벽은 넘지 못합니다.</li>
+        <li>가시 함정!: 빈 칸에 숨기며 상대에게는 보이지 않습니다(미리보기에도 안 나옴). 적 기물이 그 칸에 들어서면 3 피해 후 사라집니다. 자동 이동 중이면 계속 움직이고, 돌풍에 밀리던 기물은 거기서 멈춥니다. '행동' 이동은 도착 칸에서만 밟습니다.</li>
         <li>토큰 상한을 넘겨 사라지는 토큰은 '소멸'이라 유언·무덤 같은 사망 효과가 발동하지 않습니다.</li></ul>
       <div class="row"><button class="btn pri" data-act="closemodal">닫기</button></div></div></div>`;
   }
@@ -914,6 +989,15 @@
         pd.at = { c, d }; S.msg = ''; S.msgErr = false; render(); return;
       }
       if (info.kind === 'cell') { dispatch({ t: 'play', uid: pd.uid, c, d }); return; }
+      if (info.kind === 'emptyCell') { if (info.cells.some(x => x.c === c && x.d === d)) dispatch({ t: 'play', uid: pd.uid, c, d }); return; }
+      if (info.kind === 'cells2') {
+        const ch = pd.cells || (pd.cells = []), ok = info.cells.some(x => x.c === c && x.d === d);
+        if (ch.length && ch[0].c === c && ch[0].d === d) { pd.cells = []; render(); return; }
+        if (!ok) return;
+        if (!ch.length) { pd.cells = [{ c, d }]; render(); return; }
+        if (CC.hexDist(ch[0], { c, d }) === 1) dispatch({ t: 'play', uid: pd.uid, cells: [ch[0], { c, d }] });
+        return;
+      }
       if (info.kind === 'anyCell') {
         if (pd.at && pd.at.c === c && pd.at.d === d) dispatch({ t: 'play', uid: pd.uid, c, d });
         else { pd.at = { c, d }; render(); }

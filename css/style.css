@@ -169,3 +169,8 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .dctl{display:flex;gap:6px;align-items:center}
 .dctl b{min-width:30px;text-align:center}
 .dctl .btn{min-width:36px}
+/* 아이콘 */
+.card .cart{display:flex;justify-content:center;background:#e6d8bd;border-radius:8px;margin:2px 0}
+.card .cart img{width:52px;height:52px;image-rendering:pixelated;pointer-events:none}
+.drow{grid-template-columns:34px 40px 1fr auto}
+.drow .dicon{width:40px;height:40px;image-rendering:pixelated}

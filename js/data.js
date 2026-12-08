@@ -24,7 +24,7 @@
     linkbotFuture: true,   // 링크봇 강화가 나중에 내는 로봇에도 적용되는지
     masterUpCost: 1,       // 숙련된 강화! 비용(미정 → 1)
     mergeMult: 1.5,        // 합체 프로토콜: 공·체 = 셋의 합 × 이 값(올림)
-    trees: true,           // 클래식 보드 중앙 나무 2그루
+    treeCount: 8,          // 나무 수(짝수). 최전방 두 줄에 무작위 점대칭
     timer: true,
     secPerAp: 20,          // 확정: 기본 행동권 1개당 20초
   };
@@ -42,6 +42,7 @@
     masterUpCost: ['숙련된 강화! 비용', 0, 3],
     mergeMult: ['합체 배수(공·체)', 1, 3, 0.1],
     secPerAp: ['행동권당 초', 5, 60],
+    treeCount: ['나무 수 (짝수, 점대칭)', 0, 12, 2],
   };
 
   // abil 목록
@@ -51,7 +52,8 @@
   //  shield: 인접 아군 로봇 대신 피해 / cleave: 공격 시 인접 적 모두 / deathBoom: 유언 인접 모든 칸 2 피해
   //  deathScrap: 유언 무작위 아군 로봇에 공·체 / deathRat: 유언 죽인 적 공-1 / tomb: 인접 아군 사망 시 꼬마 해골
   //  jump: 기물을 뛰어넘어 이동 / deathTop: 유언 카드를 덱 맨 위로 / absorb: 처치한 적 공격력 흡수
-  //  revive: 턴 종료 시 이번 턴에 죽은 아군 하나를 꼬마 해골로
+  //  revive: 턴 종료 시 이번 턴에 죽은 아군 하나를 꼬마 해골로 / solid: 뛰어넘을 수 없음
+  //  line12(카드 속성): 12시 일직선으로만 공격
   // 언데드 신규 카드는 해골 곡예사 버프 방침(체력 +1)을 따라 기획서 값보다 체력이 1 높다.
   const CARDS = {
     // ── 체스 ──
@@ -110,6 +112,12 @@
     whirl: { name: '빙글 회오리!', type: 'spell', cost: 2, target: 'anyCell', text: '고른 칸과 인접한 6칸의 적에게 2 피해' },
     sweep: { name: '싹쓸이 청소!', type: 'spell', cost: 2, target: 'none', text: '적 토큰 모두에게 2 피해' },
 
+    // ── 중립 (모든 영웅) ── 비용은 임시값
+    spearman: { name: '죽창맨', short: '창', race: 'neutral', type: 'unit', cost: 1, atk: 6, hp: 2, rng: 2, mv: 2, line12: true, text: '12시 방향 일직선 두 칸만 공격한다' },
+    wallup:   { name: '벽 세우기!', type: 'spell', cost: 2, target: 'cells2', text: '이어진 빈 칸 두 곳에 이동·공격하지 않는 체력 6 벽(토큰)을 세운다. 벽은 뛰어넘을 수 없다' },
+    spike:    { name: '가시 함정!', type: 'spell', cost: 1, target: 'emptyCell', text: '빈 칸 하나에 함정을 숨긴다. 적 기물이 밟으면 3 피해(한 번)' },
+    walltok:  { name: '벽(토큰)', short: '벽', race: 'neutral', type: 'unit', cost: 0, atk: 0, hp: 6, rng: 0, mv: 0, token: true, nodeck: true, abil: ['noAct', 'solid'], text: '벽 세우기!로 세운 토큰. 이동·공격하지 않고, 뛰어넘을 수 없다' },
+
     // 왕(영웅 기물)
     king: { name: '왕', short: '왕', type: 'unit', cost: 0, atk: 1, hp: 20, rng: 1, mv: 0, nodeck: true, text: '체력이 0이 되면 패배. \'행동\'으로만 1칸 이동' },
   };
@@ -119,22 +127,22 @@
       name: '체스 킹', race: 'chess', color: '#3b6fd8',
       kingLink: { atk: 2, hp: 1 },
       desc: '이어진 체스 기물 하나당 왕이 공격력 +2, 체력 +1. 퀸과 캐슬링을 쓴다.',
-      deck: ['queen', 'queen', 'castling', 'knight', 'bishop', 'bishop', 'rook', 'trumpeter', 'trumpeter', 'guard', 'fireball', 'quake'],
+      deck: ['queen', 'castling', 'banner', 'guard', 'herald', 'herald', 'herald', 'trumpeter', 'bone', 'quake', 'quake', 'sweep'],
     },
     engineer: {
       name: '기술자', race: 'robot', color: '#d8902b',
-      desc: '강화와 합체. 링크봇 + 숙련된 강화!로 로봇 전체를 키운다.',
-      deck: ['merge', 'laserbot', 'laserbot', 'scrapbot', 'spanner', 'spanner', 'vroombot', 'vroombot', 'spinbot', 'bone', 'quake', 'sweep'],
+      desc: '강화와 합체. 로봇을 키우고 셋을 하나로 합친다.',
+      deck: ['merge', 'laserbot', 'smashbot', 'smashbot', 'shieldbot', 'shieldbot', 'vroombot', 'vroombot', 'vroombot', 'spearman', 'wallup', 'quake'],
     },
     acrobat: {
       name: '해골 곡예사', race: 'undead', color: '#8a52c9',
-      desc: '아군의 죽음을 힘으로 바꾼다. 영혼 수확과 해골 수레바퀴를 쓴다.',
-      deck: ['harvest', 'skeleton', 'skeleton', 'summoner', 'summoner', 'bonearcher', 'rat', 'ghost', 'giant', 'giant', 'vampire', 'quake'],
+      desc: '아군의 죽음을 힘으로 바꾼다. 해골을 쏟아 내고 수레바퀴로 굴린다.',
+      deck: ['skeleton', 'skeleton', 'bonearcher', 'summoner', 'summoner', 'summoner', 'giant', 'wheel', 'quake', 'quake', 'sweep', 'whirl'],
     },
   };
 
   // 덱 규칙: 12장, 주문은 같은 카드 1장, 기물은 같은 카드 2장까지
-  const DECK_RULES = { size: 12, spellMax: 1, unitMax: 2, heroMax: 2 }; // heroMax: 영웅 전용 카드 한 종류의 최대 장수
+  const DECK_RULES = { size: 12, spellMax: 2, unitMax: 3, heroMax: 1 }; // heroMax: 영웅 전용 카드 한 종류의 최대 장수
   // 영웅의 카드 풀: 같은 종족 기물 + 그 영웅 전용 카드 + 범용 주문
   function poolFor(heroId) {
     const h = HEROES[heroId];
@@ -142,7 +150,7 @@
       const c = CARDS[id];
       if (c.nodeck) return false;
       if (c.hero) return c.of === heroId;
-      return c.type === 'spell' || c.race === h.race;
+      return c.type === 'spell' || c.race === h.race || c.race === 'neutral';
     });
   }
   function validateDeck(heroId, list) {

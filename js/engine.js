@@ -3,7 +3,7 @@
  * 로블록스 이식 시 이 파일을 Luau ModuleScript로 1:1 옮기는 것을 전제로 짰다.
  *
  * 좌표: 위아래가 평평한(flat-top) 육각, '이중 높이(doubled height)' 좌표 (c, d).
- *   c = 열 0..6, d는 열의 홀짝과 같은 수. 열마다 범위는 COL_RANGE(좌우가 둥근 45칸), 중심 (3,7).
+ *   c = 열 0..8, d는 열의 홀짝과 같은 수(0..16). 열마다 범위는 COL_RANGE(좌우가 둥근 69칸), 중심 (4,8).
  *   A 진영은 아래(d 큼), B 진영은 위(d 작음). 방향은 진영 기준, 12시 = 상대 쪽.
  */
 (function (root) {
@@ -11,33 +11,34 @@
   const DATA = (typeof module !== 'undefined' && module.exports) ? require('./data.js') : root.CCDATA;
   const { CARDS, HEROES, DEFAULT_CFG } = DATA;
 
-  const COLS = 7;
-  const CENTER = { c: 3, d: 7 };
+  const COLS = 9, MAXD = 16;
+  const CENTER = { c: 4, d: 8 };
   const DIR_NAMES = ['12시', '2시', '4시', '6시', '8시', '10시'];
   const DIRV = [[0, -2], [1, -1], [1, 1], [0, 2], [-1, 1], [-1, -1]]; // A 기준
   const MOVE_TIE = [0, 1, 5, 2, 4, 3]; // 이동 동점 우선순위: 12 → 2 → 10 → 4 → 8 → 6
 
   const other = s => (s === 'A' ? 'B' : 'A');
   const key = (c, d) => c + ',' + d;
-  // 클래식 보드: 좌우 바깥 열의 위아래를 잘라 타원형으로 만든 45칸. 열마다 d 범위.
-  const COL_RANGE = [[4, 10], [1, 13], [0, 14], [1, 13], [0, 14], [1, 13], [4, 10]];
-  // 나무(장애물): 중앙 대각선 두 칸. 회전 대칭이라 양 진영 조건이 같다.
-  const TREES = [{ c: 2, d: 6 }, { c: 4, d: 8 }];
+  // 클래식 보드(넓힘): 9열. 좌우 바깥 열의 위아래를 잘라 좌우가 둥근 69칸. 열마다 d 범위.
+  const COL_RANGE = [[4, 12], [1, 15], [0, 16], [1, 15], [0, 16], [1, 15], [0, 16], [1, 15], [4, 12]];
   function inGrid(c, d) {
     if (c < 0 || c >= COLS || d % 2 !== c % 2) return false;
     const [lo, hi] = COL_RANGE[c];
     return d >= lo && d <= hi;
   }
   const ALL_CELLS = [];
-  for (let c = 0; c < COLS; c++) for (let d = 0; d <= 14; d++) if (inGrid(c, d)) ALL_CELLS.push({ c, d });
+  for (let c = 0; c < COLS; c++) for (let d = 0; d <= MAXD; d++) if (inGrid(c, d)) ALL_CELLS.push({ c, d });
 
   // 기물이 설 수 있는 칸: 보드 안, 축소되지 않음, 나무 아님
   const valid = (st, c, d) => inGrid(c, d) && !st.removed[key(c, d)] && !(st.trees && st.trees[key(c, d)]);
   const dirVec = (side, i) => { const v = DIRV[i]; return side === 'A' ? v : [-v[0], -v[1]]; };
   function hexDist(a, b) { const dc = Math.abs(a.c - b.c), dd = Math.abs(a.d - b.d); return dc + Math.max(0, (dd - dc) / 2); }
-  const depth = (side, d) => (side === 'A' ? Math.floor((14 - d) / 2) : Math.floor(d / 2));
+  const depth = (side, d) => (side === 'A' ? Math.floor((MAXD - d) / 2) : Math.floor(d / 2));
   const ring = (c, d) => hexDist({ c, d }, CENTER);
   const MAXRING = Math.max(...ALL_CELLS.map(x => ring(x.c, x.d)));
+  const mirror = x => ({ c: COLS - 1 - x.c, d: MAXD - x.d });
+  // 나무 후보: 양 진영의 최전방 두 줄(진영 바로 앞 줄 + 가운데 줄). 위쪽 절반만 고르고 점대칭으로 아래쪽에 복사한다.
+  const TREE_HALF = ALL_CELLS.filter(x => (depth('B', x.d) === 3) || (x.d === CENTER.d && x.c < CENTER.c));
 
   // 대상이 놓인 방향 구역(0~5). 정확히 두 방향 사이면 둘 다 돌려준다.
   function sectors(side, from, to) {
@@ -113,6 +114,11 @@
     pos = pos || p; e = e || eff(st, p);
     const dist = hexDist(pos, q);
     if (dist < 1) return false;
+    if (CARDS[p.card].line12) { // 죽창맨: 12시 일직선만
+      const v = dirVec(p.side, 0);
+      if (q.c !== pos.c || Math.sign(q.d - pos.d) !== Math.sign(v[1])) return false;
+      return dist <= e.rng + e.dir[0];
+    }
     const secs = sectors(p.side, pos, q), only = CARDS[p.card].atkSectors;
     if (only && !secs.some(s => only.includes(s))) return false;
     let bonus = 0;
@@ -222,6 +228,7 @@
     const p = addPiece(st, side, cardId, c, d);
     ev.push({ k: 'summon', pid: p.id, side, at: { c, d } });
     if (n >= st.cfg.tokenCap) kill(st, p, ev, 'overflow');
+    else trapCheck(st, p, ev);
     return p;
   }
   function summonBehindEnemyKing(st, side, ev) {
@@ -239,7 +246,7 @@
     const seed = (opt.seed >>> 0) || ((Date.now() ^ (Math.random() * 1e9)) >>> 0) || 1;
     const st = {
       v: 1, cfg, seed, rng: seed, seq: 0, phase: 'place', round: 1, first: 'A', active: 'A', turnSide: null,
-      pieces: [], nextId: 1, removed: {}, marked: {}, trees: {}, log: [], lastEvents: [], lastSide: null,
+      pieces: [], nextId: 1, removed: {}, marked: {}, trees: {}, treeMarked: {}, traps: [], log: [], lastEvents: [], lastSide: null,
       winner: null, reason: '', miniDeaths: 0, deadThisTurn: [], kingDead: {}, kingHpAt: {}, turnSecs: 0,
       stats: { played: { A: {}, B: {} }, upgrades: { A: 0, B: 0 }, invests: { A: 0, B: 0 }, manuals: { A: 0, B: 0 }, turns: 0 },
       players: {},
@@ -257,14 +264,32 @@
         mastery: {}, masterN: 0, rb: { atk: 0, hp: 0, dir: [0, 0, 0, 0, 0, 0] },
         deaths: 0, undeadDeaths: 0, placeSpent: 0,
       };
-      addPiece(st, side, 'king', 3, side === 'A' ? 13 : 1, {
+      addPiece(st, side, 'king', CENTER.c, side === 'A' ? MAXD : 0, {
         king: true, race: hero.race === 'chess' ? 'chess' : null, atk: cfg.kingAtk, hp: cfg.kingHp, rng: cfg.kingRng, mv: 0,
       });
     }
-    if (cfg.trees) for (const t of TREES) st.trees[key(t.c, t.d)] = true;
+    plantTrees(st, Math.max(0, Math.min(TREE_HALF.length, Math.floor((cfg.treeCount || 0) / 2))));
     if (cfg.shrinkStart <= 1) markRing(st, MAXRING);
     log(st, `게임 시작 — 선공: ${sideName(st, st.first)}. 초기 배치를 시작합니다.`);
     return st;
+  }
+
+  // 나무 n쌍을 무작위로 심는다. 서로 붙지 않고, 두 왕 사이 길이 끊기지 않는 배치만 쓴다.
+  function plantTrees(st, n) {
+    st.trees = {};
+    if (!n) return;
+    for (let tries = 0; tries < 300; tries++) {
+      const pool = TREE_HALF.slice(), pick = [];
+      while (pick.length < n && pool.length) pick.push(pool.splice(Math.floor(rnd(st) * pool.length), 1)[0]);
+      const all = pick.concat(pick.map(mirror));
+      if (all.some((a, i) => all.some((b, j) => j > i && hexDist(a, b) <= 1))) continue;
+      const t = {}; all.forEach(x => (t[key(x.c, x.d)] = true));
+      // 연결 확인: A 왕에서 B 왕까지 나무를 피해 갈 수 있어야 한다
+      const ka = kingOf(st, 'A'), kb = kingOf(st, 'B'), seen = { [key(ka.c, ka.d)]: 1 }, q = [ka];
+      while (q.length) { const f = q.shift(); for (const v of DIRV) { const c = f.c + v[0], d = f.d + v[1], k = key(c, d); if (!inGrid(c, d) || t[k] || seen[k]) continue; seen[k] = 1; q.push({ c, d }); } }
+      if (!seen[key(kb.c, kb.d)]) continue;
+      st.trees = t; return;
+    }
   }
 
   // ── 턴 흐름 ──
@@ -292,9 +317,16 @@
     st.stats.turns++;
     log(st, `${st.round}라운드 · ${sideName(st, side)} ${pl.turn}턴 — 행동권 ${pl.ap}`);
   }
+  // 축소 예고: 고리 rg는 사라지고, 두 고리 안쪽(rg-2)의 나무는 부서진다(평지가 됨).
+  // 왕이 안쪽으로 피할 길이 축소보다 먼저 열리도록 한 고리 앞서 부순다.
   function markRing(st, rg) {
     if (rg < 1) return;
-    for (const x of ALL_CELLS) if (ring(x.c, x.d) === rg && !st.removed[key(x.c, x.d)]) st.marked[key(x.c, x.d)] = true;
+    st.treeMarked = st.treeMarked || {};
+    for (const x of ALL_CELLS) {
+      const k = key(x.c, x.d), r = ring(x.c, x.d);
+      if (r === rg && !st.removed[k]) st.marked[k] = true;
+      if (r === rg - 2 && st.trees[k]) st.treeMarked[k] = true;
+    }
   }
   function endRound(st, ev) {
     const r = st.round, cfg = st.cfg;
@@ -302,6 +334,11 @@
       const cells = Object.keys(st.marked);
       if (cells.length) {
         for (const k of cells) st.removed[k] = true;
+        st.traps = (st.traps || []).filter(t => !st.removed[key(t.c, t.d)]);
+        const broken = Object.keys(st.treeMarked || {}).filter(k => st.trees[k]);
+        for (const k of broken) delete st.trees[k];
+        st.treeMarked = {};
+        if (broken.length) { ev.push({ k: 'treebreak', cells: broken }); log(st, `나무 ${broken.length}그루가 부서짐`); }
         st.marked = {};
         ev.push({ k: 'shrink', cells });
         log(st, `맵 축소 — ${cells.length}칸이 사라짐`);
@@ -338,23 +375,70 @@
     return true;
   }
 
+  // 뛰어넘는 이동(유령): 기물·나무는 넘지만 벽(solid)은 못 넘는다. 끝 칸은 빈 칸이어야 한다.
+  function jumpCells(st, p, max) {
+    const out = [], seen = { [key(p.c, p.d)]: 0 };
+    let fr = [{ c: p.c, d: p.d }];
+    for (let n = 1; n <= max; n++) {
+      const nx = [];
+      for (const f of fr) for (const v of DIRV) {
+        const c = f.c + v[0], d = f.d + v[1], k = key(c, d);
+        if (k in seen || !inGrid(c, d) || st.removed[k]) continue;
+        const q = pieceAt(st, c, d);
+        if (q && q.abil.includes('solid')) continue;
+        seen[k] = n; nx.push({ c, d });
+        if (!q && valid(st, c, d)) out.push({ c, d, n });
+      }
+      fr = nx;
+    }
+    return out;
+  }
+  // 가시 함정: 적 기물이 그 칸에 들어서면 피해(한 번). 함정은 주인에게만 보인다.
+  function trapCheck(st, p, ev) {
+    if (!st.traps || !st.traps.length || !st.pieces.includes(p)) return false;
+    const i = st.traps.findIndex(t => t.c === p.c && t.d === p.d && t.side !== p.side);
+    if (i < 0) return false;
+    const t = st.traps.splice(i, 1)[0];
+    ev.push({ k: 'trap', at: { c: t.c, d: t.d }, side: t.side });
+    hit(st, p, t.dmg, null, ev, { fx: 'spike' });
+    log(st, `가시 함정! ${nameOf(st, p)} ${t.dmg} 피해`);
+    return true;
+  }
+
+  // 걸음 거리: 나무·사라진 칸을 돌아서 target까지 몇 걸음인지(기물은 무시). 자동 이동이 나무 앞에서 멈추지 않게 한다.
+  function walkDist(st, target) {
+    const dist = { [key(target.c, target.d)]: 0 }, q = [target];
+    for (let i = 0; i < q.length; i++) {
+      const f = q[i], n = dist[key(f.c, f.d)] + 1;
+      for (const v of DIRV) {
+        const c = f.c + v[0], d = f.d + v[1], k = key(c, d);
+        if (k in dist || !valid(st, c, d)) continue;
+        dist[k] = n; q.push({ c, d });
+      }
+    }
+    return x => { const v = dist[key(x.c, x.d)]; return v === undefined ? hexDist(x, target) + 50 : v; };
+  }
+
   // ── 자동 행동 ──
   function autoMove(st, p, ev) {
     const e = eff(st, p), ek = kingOf(st, other(p.side)), cd = CARDS[p.card];
     if (!ek) return;
+    const wd = walkDist(st, ek);
     let steps = e.mv;
     const path = [{ c: p.c, d: p.d }];
     if (p.abil.includes('jump')) {
       // 유령: 이동거리 안의 빈 칸 중 상대 왕에 가장 가까운 칸으로 뛰어넘어 간다
       if (steps > 0 && !enemiesInRange(st, p, p).length) {
-        let best = null, bd = hexDist(p, ek), bn = 99;
-        for (const x of ALL_CELLS) {
-          const n = hexDist(p, x);
-          if (n < 1 || n > steps || !valid(st, x.c, x.d) || pieceAt(st, x.c, x.d)) continue;
-          const dd = hexDist(x, ek);
-          if (dd < bd || (best && dd === bd && n < bn)) { best = x; bd = dd; bn = n; }
+        let best = null, bd = wd(p), bn = 99;
+        for (const x of jumpCells(st, p, steps)) {
+          const dd = wd(x);
+          if (dd < bd || (best && dd === bd && x.n < bn)) { best = x; bd = dd; bn = x.n; }
         }
-        if (best) { p.c = best.c; p.d = best.d; p.moved += bn; path.push({ c: p.c, d: p.d }); }
+        if (best) {
+          p.c = best.c; p.d = best.d; p.moved += bn; path.push({ c: p.c, d: p.d });
+          ev.push({ k: 'move', pid: p.id, side: p.side, path: path.splice(0, path.length, { c: p.c, d: p.d }) });
+          if (trapCheck(st, p, ev)) resolveDeaths(st, ev);
+        }
       }
     } else while (steps > 0) {
       if (enemiesInRange(st, p, p).length) break;
@@ -364,18 +448,25 @@
         if (valid(st, c, d) && !pieceAt(st, c, d)) best = { c, d };
       } else {
         // 방향이 정해진 기물(비숍)은 전진만 하므로 거리가 같아도 나아간다
-        const cur = hexDist(p, ek), dirs = cd.moveDirs ? MOVE_TIE.filter(i => cd.moveDirs.includes(i)) : MOVE_TIE;
+        // 비숍(방향 고정)은 직선 거리 기준으로 전진만 한다
+        const dfn = cd.moveDirs ? (x => hexDist(x, ek)) : wd;
+        const cur = dfn(p), dirs = cd.moveDirs ? MOVE_TIE.filter(i => cd.moveDirs.includes(i)) : MOVE_TIE;
         let bestD = cd.moveDirs ? cur + 0.5 : cur;
         for (const i of dirs) {
           const v = dirVec(p.side, i), c = p.c + v[0], d = p.d + v[1];
           if (!valid(st, c, d) || pieceAt(st, c, d)) continue;
-          const dd = hexDist({ c, d }, ek);
+          const dd = dfn({ c, d });
           if (dd < bestD) { best = { c, d }; bestD = dd; }
         }
       }
       if (!best) break;
       p.c = best.c; p.d = best.d; p.moved++; steps--;
       path.push({ c: p.c, d: p.d });
+      if (st.traps && st.traps.some(t => t.c === p.c && t.d === p.d && t.side !== p.side)) {
+        ev.push({ k: 'move', pid: p.id, side: p.side, path: path.splice(0, path.length, { c: p.c, d: p.d }) });
+        trapCheck(st, p, ev); resolveDeaths(st, ev);
+        if (!st.pieces.includes(p)) return;
+      }
     }
     if (path.length > 1) ev.push({ k: 'move', pid: p.id, side: p.side, path });
   }
@@ -394,7 +485,7 @@
   function autoAct(st, p, ev) {
     if (p.abil.includes('noAct')) return;
     let tg = sortTargets(st, p, enemiesInRange(st, p, p), p);
-    if (!tg.length) { autoMove(st, p, ev); tg = sortTargets(st, p, enemiesInRange(st, p, p), p); }
+    if (!tg.length) { autoMove(st, p, ev); if (!st.pieces.includes(p)) return; tg = sortTargets(st, p, enemiesInRange(st, p, p), p); }
     if (tg.length && eff(st, p).atk > 0) attack(st, p, tg[0], ev);
   }
   function autoPhase(st, side, ev) {
@@ -431,10 +522,7 @@
   function reachable(st, p) {
     const max = manualMoveRange(st, p), out = [], cd = CARDS[p.card];
     if (max <= 0) return out;
-    if (p.abil.includes('jump')) {
-      return ALL_CELLS.filter(x => { const n = hexDist(p, x); return n >= 1 && n <= max && valid(st, x.c, x.d) && !pieceAt(st, x.c, x.d); })
-        .map(x => ({ c: x.c, d: x.d, n: hexDist(p, x) }));
-    }
+    if (p.abil.includes('jump')) return jumpCells(st, p, max);
     if (cd.straight) {
       const v = dirVec(p.side, 0); let c = p.c, d = p.d;
       for (let n = 1; n <= max; n++) { c += v[0]; d += v[1]; if (!valid(st, c, d) || pieceAt(st, c, d)) break; out.push({ c, d, n }); }
@@ -473,6 +561,9 @@
     return edges >= 2;
   }
   // 손패 카드 한 장의 대상 정보(UI 하이라이트용)
+  // 빈 칸(나무·축소·기물·내 함정 없는 칸)
+  const emptyCells = (st, side) => ALL_CELLS.filter(x => valid(st, x.c, x.d) && !pieceAt(st, x.c, x.d) && !(st.traps || []).some(t => t.side === side && t.c === x.c && t.d === x.d));
+  const isEmptyFor = (st, side, x) => x && emptyCells(st, side).some(y => y.c === x.c && y.d === x.d);
   function targetsFor(st, side, uid) {
     const pl = st.players[side], card = pl.hand.find(x => x.uid === uid);
     if (!card) return null;
@@ -487,6 +578,8 @@
       case 'robots3': return { kind: 'multi', n: 3, pids: own.filter(p => !p.king && p.race === 'robot').map(p => p.id) };
       case 'dir': return { kind: 'dir' };
       case 'anyCell': return { kind: 'anyCell' };
+      case 'cells2': return { kind: 'cells2', cells: emptyCells(st, side) };
+      case 'emptyCell': return { kind: 'emptyCell', cells: emptyCells(st, side) };
       default: return { kind: 'none' };
     }
   }
@@ -584,6 +677,7 @@
     p.cardUid = uid || null;
     ev.push({ k: 'deploy', pid: p.id, side, at: { c, d } });
     log(st, `${sideName(st, side)} ${CARDS[id].name} 배치`);
+    trapCheck(st, p, ev);
     if (CARDS[id].deploy === 'summonN') {
       let left = N;
       for (const i of MOVE_TIE) {
@@ -617,6 +711,7 @@
           ev.push({ k: 'move', pid: t.id, side: t.side, path: [{ c: t.c, d: t.d }, best], fx: 'push' });
           t.c = best.c; t.d = best.d;
           log(st, `선언: ${nameOf(st, t)}을(를) 1칸 끌어옴`);
+          trapCheck(st, t, ev);
         }
       }
     }
@@ -658,6 +753,14 @@
         }
         case 'dir': if (!(a.dir >= 0 && a.dir < 6)) return '방향을 고르세요'; if (!kingOf(st, side)) return '왕이 없습니다'; break;
         case 'anyCell': if (!inGrid(a.c, a.d) || st.removed[key(a.c, a.d)]) return '보드 위의 칸을 고르세요'; break;
+        case 'emptyCell': if (!isEmptyFor(st, side, a)) return '빈 칸을 고르세요'; break;
+        case 'cells2': {
+          if (!Array.isArray(a.cells) || a.cells.length !== 2) return '이어진 빈 칸 두 곳을 고르세요';
+          const [x, y] = a.cells;
+          if (!isEmptyFor(st, side, x) || !isEmptyFor(st, side, y)) return '빈 칸에만 세울 수 있습니다';
+          if (hexDist(x, y) !== 1) return '두 칸이 서로 이어져야 합니다';
+          break;
+        }
       }
     }
     // ── 여기서부터 상태 변경 ──
@@ -676,6 +779,7 @@
           k.c = tgt.c; k.d = tgt.d; tgt.c = kc.c; tgt.d = kc.d;
           ev.push({ k: 'move', pid: k.id, side, path: [kc, { c: k.c, d: k.d }] });
           ev.push({ k: 'move', pid: tgt.id, side, path: [{ c: k.c, d: k.d }, kc] });
+          trapCheck(st, k, ev); trapCheck(st, tgt, ev);
           break;
         }
         case 'masterup': pl.masterN = N; log(st, `이후 강화마다 무작위 스탯 +${N}`); break;
@@ -728,8 +832,10 @@
             const c = tgt.c + v[0], d = tgt.d + v[1];
             if (!valid(st, c, d) || pieceAt(st, c, d)) break;
             tgt.c = c; tgt.d = d; path.push({ c, d });
+            if (st.traps.some(t => t.c === c && t.d === d && t.side !== tgt.side)) break; // 함정을 밟으면 멈춘다
           }
           if (path.length > 1) ev.push({ k: 'move', pid: tgt.id, side: tgt.side, path, fx: 'push' });
+          trapCheck(st, tgt, ev);
           log(st, `${nameOf(st, tgt)}을(를) ${DIR_NAMES[a.dir]} 방향으로 ${path.length - 1}칸 밀어냄`);
           break;
         }
@@ -765,6 +871,8 @@
           for (const q of st.pieces.slice()) if (q.side !== side && q.token) hit(st, q, 2, null, ev, { fx: 'spell' });
           break;
         }
+        case 'wallup': for (const x of a.cells) summon(st, side, 'walltok', x.c, x.d, ev); break;
+        case 'spike': st.traps.push({ side, c: a.c, d: a.d, dmg: 3 }); break; // 위치는 기록·이벤트에 남기지 않는다
       }
     }
     if (exhaust) { pl.exhausted.push(card); log(st, `${cd.name} 소멸`); } else pl.deck.push(card);
@@ -794,8 +902,9 @@
       p.c = dest.c; p.d = dest.d; p.moved += dest.n;
       ev.push({ k: 'move', pid: p.id, side, path: [from, { c: p.c, d: p.d }] });
       log(st, `${nameOf(st, p)} 행동: ${dest.n}칸 이동`);
+      if (trapCheck(st, p, ev)) resolveDeaths(st, ev);
     }
-    if (tgt) attack(st, p, tgt, ev);
+    if (tgt && st.pieces.includes(p)) attack(st, p, tgt, ev);
     checkOver(st);
     return null;
   }
@@ -834,16 +943,18 @@
   }
 
   // 턴 종료 미리보기: 같은 정산 코드를 복제본에 돌린다.
-  function preview(st, side) {
+  // viewer를 주면 그 쪽이 모르는 상대 함정은 빼고 계산한다(미리보기로 함정이 드러나지 않게).
+  function preview(st, side, viewer) {
     if (st.phase !== 'play') return [];
     const s = clone(st); s.log = [];
+    if (viewer) s.traps = (s.traps || []).filter(t => t.side === viewer);
     const ev = [];
     try { autoPhase(s, side, ev); } catch (e) { return []; }
     return ev;
   }
 
   const ENGINE = {
-    CARDS, HEROES, DEFAULT_CFG, DIR_NAMES, DIRV, ALL_CELLS, CENTER, MAXRING, TREES,
+    CARDS, HEROES, DEFAULT_CFG, DIR_NAMES, DIRV, ALL_CELLS, CENTER, MAXRING, COLS, MAXD,
     DECK_RULES: DATA.DECK_RULES, poolFor: DATA.poolFor, validateDeck: DATA.validateDeck,
     other, key, inGrid, valid, dirVec, hexDist, depth, ring, sectors,
     newGame, apply, check, preview, eff, inRange, enemiesInRange, reachable, attackablesFrom,
