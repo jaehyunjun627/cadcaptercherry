@@ -22,7 +22,7 @@ function play(hA, dA, hB, dB, seed) {
     const pl = st.players[s], k = CC.kingOf(st, s), played = st.stats.played[s];
     const plays = Object.values(played).reduce((a, b) => a + b, 0);
     const spells = Object.entries(played).filter(([id]) => CARDS[id].type === 'spell' && !CARDS[id].nodeck).reduce((a, [, n]) => a + n, 0);
-    return { hero: pl.hero, deck: s === 'A' ? dA : dB, played, plays, spells, drawn: pl.drawn || 0, kingHp: st.kingDead[s] || !k ? 0 : CC.eff(st, k).hp,
+    return { hero: pl.hero, deck: s === 'A' ? dA : dB, played, plays, spells, drawn: pl.drawn || 0, shuffles: pl.shuffles || 0, kingHp: st.kingDead[s] || !k ? 0 : CC.eff(st, k).hp,
       upgrades: st.stats.upgrades[s], manuals: st.stats.manuals[s], invests: st.stats.invests[s], sudden: st.stats.sudden[s] || 0 };
   };
   return { err, over: st.phase === 'over', winner: st.winner, first: st.first, reason: st.reason, rounds: st.round, turns: st.stats.turns,
@@ -142,16 +142,16 @@ P(``);
 // 덱 회전·주문
 P(`## 4. 덱 회전 · 카드 사용 · 주문 사용`);
 P(``);
-P(`이 게임은 덱을 다시 섞지 않습니다. 쓴 카드는 덱 맨 아래로 돌아가므로, '셔플 횟수' 대신 **덱 회전 수 = 게임 동안 뽑은 장수 ÷ ${DECK_RULES.drawSize}**로 봅니다(1.0이면 덱을 한 바퀴 다 뽑음).`);
+P(`쓴 카드는 버린 덱으로 가고, 뽑을 덱이 비면 버린 덱을 섞어 다시 뽑을 덱으로 만듭니다. **덱 회전 수 = 게임 동안 뽑은 장수 ÷ ${DECK_RULES.drawSize}**(1.0이면 14장만큼 뽑음), **섞은 횟수 = 버린 덱을 다시 섞은 횟수**입니다.`);
 P(``);
-P(`| 영웅 | 덱 회전 수(평균) | 1바퀴 미만 | 1~2바퀴 | 2바퀴 이상 | 판당 카드 사용 | 판당 주문 사용 | 사용 중 주문 비율 | 판당 강화 | 판당 행동 | 판당 투자 |`);
-P(`| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |`);
+P(`| 영웅 | 덱 회전 수(평균) | 1바퀴 미만 | 1~2바퀴 | 2바퀴 이상 | 판당 섞은 횟수 | 판당 카드 사용 | 판당 주문 사용 | 사용 중 주문 비율 | 판당 강화 | 판당 행동 | 판당 투자 |`);
+P(`| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |`);
 for (const h of heroes) {
   const ss = []; games.forEach(g => ['A', 'B'].forEach(s => { if (g[s].hero === h) ss.push(g[s]); }));
   const cyc = ss.map(x => x.drawn / DECK_RULES.drawSize);
   const b = [0, 0, 0]; cyc.forEach(v => b[v < 1 ? 0 : v < 2 ? 1 : 2]++);
   const plays = ss.reduce((a, x) => a + x.plays, 0), spells = ss.reduce((a, x) => a + x.spells, 0);
-  P(`| ${name(h)} | ${avg(cyc, x => x).toFixed(2)} | ${b.map(n => pct(n, cyc.length)).join(' | ')} | ${avg(ss, x => x.plays).toFixed(1)} | ${avg(ss, x => x.spells).toFixed(1)} | ${pct(spells, plays)} | ${avg(ss, x => x.upgrades).toFixed(1)} | ${avg(ss, x => x.manuals).toFixed(1)} | ${avg(ss, x => x.invests).toFixed(1)} |`);
+  P(`| ${name(h)} | ${avg(cyc, x => x).toFixed(2)} | ${b.map(n => pct(n, cyc.length)).join(' | ')} | ${avg(ss, x => x.shuffles).toFixed(2)} | ${avg(ss, x => x.plays).toFixed(1)} | ${avg(ss, x => x.spells).toFixed(1)} | ${pct(spells, plays)} | ${avg(ss, x => x.upgrades).toFixed(1)} | ${avg(ss, x => x.manuals).toFixed(1)} | ${avg(ss, x => x.invests).toFixed(1)} |`);
 }
 P(``);
 
@@ -205,6 +205,6 @@ P(`## 용어`);
 P(``);
 P(`- 사용률: 그 카드가 덱에 든 판 중 한 번 이상 쓴 판의 비율.`);
 P(`- 판당 사용: 덱에 든 판에서 그 카드를 쓴 평균 횟수(같은 카드 여러 장 합산).`);
-P(`- 회전률: 한 장이 한 판에 쓰인 평균 횟수. 쓴 카드는 덱 맨 아래로 돌아가 다시 뽑히므로 1을 넘을 수 있습니다.`);
+P(`- 회전률: 한 장이 한 판에 쓰인 평균 횟수. 쓴 카드는 버린 덱을 거쳐 다시 섞여 뽑히므로 1을 넘을 수 있습니다.`);
 P(`- 덱 회전 수: 뽑은 장수 ÷ 왕을 제외한 덱 장수. 초기 배치로 바로 꺼낸 카드는 '뽑기'에 들어가지 않습니다.`);
 console.log(out.join('\n'));

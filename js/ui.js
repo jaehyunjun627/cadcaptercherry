@@ -688,7 +688,7 @@
     return `<div class="bar"><div class="who"><span style="display:flex;align-items:center;gap:8px"><span class="dot ${side}"></span><b>${esc(HEROES[pl.hero].name)}</b><span class="sub">${whoTag(side)} · ${side === 'A' ? '아래' : '위'}${st.first === side ? ' · 선공' : ''}</span></span>${active ? '<span class="turnbadge">차례</span>' : ''}</div>
       <div class="kv"><span>왕 체력 <b>${Math.max(0, ke.hp)}/${ke.maxHp}</b></span><span>공 <b>${k ? CC.eff(st, k).atk : 0}</b></span></div>
       <div class="hpbar"><i style="width:${Math.max(0, Math.min(100, 100 * ke.hp / ke.maxHp))}%"></i></div>
-      <div class="kv"><span>행동권 <b>${pl.ap}</b>${pl.apBonus ? ` (다음 +${pl.apBonus})` : ''}</span><span>손패 <b>${pl.hand.length}</b></span><span>덱 <b>${pl.deck.length}</b></span>${pl.exhausted.length ? `<span>소멸 <b>${pl.exhausted.length}</b></span>` : ''}${extra.map(x => `<span>${x}</span>`).join('')}</div></div>`;
+      <div class="kv"><span>행동권 <b>${pl.ap}</b>${pl.apBonus ? ` (다음 +${pl.apBonus})` : ''}</span><span>손패 <b>${pl.hand.length}</b></span><span>덱 <b>${pl.deck.length}</b></span><span>버림 <b>${(pl.discard || []).length}</b></span>${pl.exhausted.length ? `<span>소멸 <b>${pl.exhausted.length}</b></span>` : ''}${extra.map(x => `<span>${x}</span>`).join('')}</div></div>`;
   }
 
   function infoHtml() {
@@ -717,37 +717,53 @@
       <p>${esc(txt)}${p.manual ? ' · 이번 턴에 행동함' : ''}</p>${btns}</div>`;
   }
 
-  function cardHtml(card, side, opt) {
-    const st = S.st, cd = CARDS[card.id], cost = CC.cardCost(st, cd), pl = st.players[side];
-    const N = (pl.mastery[card.uid] || 0) + 1;
-    const saved = pl.cardUpgrades?.[card.uid];
-    const shared = cd.race === 'robot' ? pl.rb : null;
-    const range = CC.DIR_NAMES.map((name, i) => {
-      const bonus = (saved?.dir[i] || 0) + (shared?.dir[i] || 0);
-      return bonus ? name + ' +' + bonus : '';
-    }).filter(Boolean).join(' · ');
-    const on = opt.on ? ' on' : '', no = opt.dim ? ' no' : '', mull = opt.mull ? ' mull' : '';
-    return `<button class="card${on}${no}${mull}" data-act="${opt.act || 'card'}" data-uid="${esc(card.uid)}">
-      <span class="cost">${cost}</span>
+  // ── 카드 앞면(손패·배치 툴팁·덱 보기 공용) ──
+  const SPELL_GLYPH = { castling: '⇄', masterup: '⚙', harvest: '☽', wheel: '◎', gust: '➶', bone: '✖', quake: '≋', fireball: '✹', whirl: '↻', sweep: '✦', wallup: '▦', spike: '▲', coin: '●' };
+  const KW_RE = /(연결 보너스|선언|유언|숙련|돌격|추모|흡수|토큰)(?=[:. ]|$)/g;
+  const kwText = t => esc(t).replace(KW_RE, '<b class="kw">$1</b>');
+  function cardFrame(cd) {
+    if (cd.type === 'unit') return cd.race;
+    return cd.of ? HEROES[cd.of].race : 'spell';
+  }
+  // tag: 'button' 또는 'span'. attrs: 바깥 요소에 붙일 속성 문자열
+  function cardFace(card, side, opt = {}) {
+    const st = S.st, cd = CARDS[card.id], pl = st ? st.players[side] : null;
+    const base = cd.cost === 'cfg' ? (st ? st.cfg : S.cfg).masterUpCost : cd.cost, cost = st ? CC.cardCost(st, cd) : base;
+    const saved = pl?.cardUpgrades?.[card.uid], shared = pl && cd.race === 'robot' ? pl.rb : null;
+    const up = k => (saved?.[k] || 0) + (shared?.[k] || 0);
+    const N = pl ? (pl.mastery[card.uid] || 0) + 1 : 1;
+    const ic = iconOf(card.id);
+    const cls = ['card', 'f-' + cardFrame(cd), cd.type === 'spell' ? 'spell' : 'unit'];
+    for (const k of ['on', 'no', 'mull', 'can']) if (opt[k]) cls.push(k);
+    if (opt.cls) cls.push(opt.cls);
+    let stats = '';
+    if (cd.type === 'unit') {
+      const atk = cd.atk + up('atk'), hp = cd.hp + up('hp');
+      const dirs = CC.DIR_NAMES.map((name, i) => { const b = (saved?.dir[i] || 0) + (shared?.dir[i] || 0); return b ? name + '+' + b : ''; }).filter(Boolean).join(' ');
+      stats = `<span class="cbot"><span class="catk${up('atk') ? ' up' : ''}" title="공격력"><i>${atk}</i></span>
+        <span class="cmv"><span title="사거리">사거리 <b>${cd.rng}</b></span><span title="이동">이동 <b>${cd.mv}</b></span>${dirs ? `<span class="cdir">${esc(dirs)}</span>` : ''}</span>
+        <span class="chp${up('hp') ? ' up' : ''}" title="체력"><i>${hp}</i></span></span>`;
+    }
+    const type = cd.type === 'unit' ? `${RACE_KO[cd.race]} · 기물` : (cd.of ? HEROES[cd.of].name + ' · 주문' : '주문');
+    const tag = opt.tag || 'button';
+    return `<${tag} class="${cls.join(' ')}"${opt.attrs || ''}${opt.style ? ` style="${opt.style}"` : ''}>
+      <span class="cgem${cost < base ? ' down' : cost > base ? ' upc' : ''}" title="비용(행동권)"><i>${cost}</i></span>
+      ${cd.hero ? '<span class="chero" title="영웅 전용 카드">영웅</span>' : ''}
+      <span class="cart">${ic ? `<img src="${ic}" alt="">` : `<span class="glyph" aria-hidden="true">${SPELL_GLYPH[card.id] || '✧'}</span>`}${cd.mastery ? `<span class="cn">N=${N}</span>` : ''}</span>
       <span class="nm">${esc(cd.name)}</span>
-      <span class="tp">${cd.type === 'unit' ? RACE_KO[cd.race] + ' 기물' : '주문'}${cd.hero ? ' · <b class="hero">영웅 전용</b>' : ''}${cd.mastery ? ' · 다음 N=' + N : ''}</span>
-      ${iconOf(card.id) ? `<span class="cart"><img src="${iconOf(card.id)}" alt=""></span>` : ''}
-      ${cd.type === 'unit' ? `<span class="st"><span>공 ${cd.atk + (saved?.atk || 0) + (shared?.atk || 0)}</span><span>체 ${cd.hp + (saved?.hp || 0) + (shared?.hp || 0)}</span><span>사 ${cd.rng}</span><span>이 ${cd.mv}</span></span>${range ? `<span class="tp">사거리 ${range}</span>` : ''}` : ''}
-      <span class="tx">${esc(cd.text)}</span></button>`;
+      <span class="tp">${esc(type)}</span>
+      <span class="tx"><span>${kwText(cd.text)}</span>${opt.note ? `<span class="note">${esc(opt.note)}</span>` : ''}</span>
+      ${stats}</${tag}>`;
   }
 
-  // 초기 배치 버튼에 마우스를 올리면 뜨는 카드 설명(손패 카드와 같은 모양)
+  function cardHtml(card, side, opt) {
+    return cardFace(card, side, Object.assign({}, opt, { attrs: ` data-act="${opt.act || 'card'}" data-uid="${esc(card.uid)}"` }));
+  }
+
+  // 초기 배치 버튼에 마우스를 올리면 뜨는 카드 설명(손패 카드와 같은 앞면)
   function cardTipHtml(card, side, id) {
-    const st = S.st, cd = CARDS[card.id], pl = st.players[side];
-    const saved = pl.cardUpgrades?.[card.uid], shared = cd.race === 'robot' ? pl.rb : null;
-    const atk = cd.atk + (saved?.atk || 0) + (shared?.atk || 0), hp = cd.hp + (saved?.hp || 0) + (shared?.hp || 0);
-    const ic = iconOf(card.id);
-    return `<span class="card ptip" role="tooltip" id="${esc(id)}"><span class="cost">${CC.cardCost(st, cd)}</span>
-      <span class="nm">${esc(cd.name)}</span>
-      <span class="tp">${RACE_KO[cd.race]} 기물${cd.hero ? ' · <b class="hero">영웅 전용</b>' : ''}</span>
-      ${ic ? `<span class="cart"><img src="${ic}" alt=""></span>` : ''}
-      <span class="st"><span>공 ${atk}</span><span>체 ${hp}</span><span>사 ${cd.rng}</span><span>이 ${cd.mv}</span></span>
-      <span class="tx">${esc(cd.text)}</span>${cd.deploy ? '<span class="tp">초기 배치에서는 선언 효과가 발동하지 않습니다.</span>' : ''}</span>`;
+    const cd = CARDS[card.id];
+    return cardFace(card, side, { tag: 'span', cls: 'ptip', attrs: ` role="tooltip" id="${esc(id)}"`, note: cd.deploy ? '초기 배치에서는 선언 효과가 발동하지 않습니다.' : '' });
   }
 
   function hintText() {
@@ -800,12 +816,16 @@
       controls = `<div class="actions"><button class="btn pri" data-act="mulligan">${S.mull.size ? S.mull.size + '장 바꾸고 확정' : '그대로 확정'}</button></div>`;
     }
     const showHand = st.phase !== 'place' && !(S.mode === 'hot' && S.curtainFor);
-    const handHtml = showHand ? `<div class="hand" aria-label="내 손패">${pl.hand.length ? pl.hand.map((c, i) => {
+    const n = pl.hand.length, canNow = st.phase === 'play' && canAct();
+    const cards = n ? pl.hand.map((c, i) => {
       const cd = CARDS[c.id];
       const on = pd && pd.k === 'play' && pd.uid === c.uid;
-      const dim = st.phase === 'play' && CC.cardCost(st, cd) > pl.ap;
-      return cardHtml(c, me, { on, dim, mull: st.phase === 'mulligan' && S.mull.has(i) });
-    }).join('') : '<span class="sub" style="padding:8px">손패가 없습니다.</span>'}</div>` : '';
+      const afford = CC.cardCost(st, cd) <= pl.ap;
+      const off = i - (n - 1) / 2, rot = n > 1 ? off * Math.min(3, 14 / n) : 0;
+      return cardHtml(c, me, { on, dim: st.phase === 'play' && !afford, can: canNow && afford && !on, mull: st.phase === 'mulligan' && S.mull.has(i), style: `--r:${rot.toFixed(1)}deg;--y:${(Math.abs(off) * Math.abs(off) * 1.6).toFixed(1)}px` });
+    }).join('') : '<span class="sub" style="padding:8px;align-self:center">손패가 없습니다.</span>';
+    const pile = (k, label, cnt, extra) => `<button class="pile p-${k}" data-act="pile" data-k="${k}" aria-label="${label} ${cnt}장 보기"><span class="pstack"><b>${cnt}</b></span><span class="plab">${label}</span>${extra || ''}</button>`;
+    const handHtml = showHand ? `<div class="handrow">${pile('deck', '뽑을 덱', pl.deck.length)}<div class="hand" aria-label="내 손패">${cards}</div>${pile('discard', '버린 덱', (pl.discard || []).length, pl.exhausted.length ? `<span class="pex">소멸 ${pl.exhausted.length}</span>` : '')}</div>` : '';
     let actions = '';
     if (st.phase === 'play') {
       const pips = Array.from({ length: Math.max(pl.ap, st.cfg.apCap) }, (_, i) => `<i class="${i < pl.ap ? 'f' : ''}"></i>`).slice(0, Math.max(pl.ap, 3)).join('');
@@ -840,7 +860,19 @@
       </div>
       <div class="col right"><div class="bar"><div class="who"><b>기록</b><span><button class="btn sm" data-act="rules">규칙</button> <button class="btn sm" data-act="tolobby">나가기</button></span></div><ul class="loglist">${logItems}</ul></div></div>
     </div>`;
+    fitHand();
   }
+
+  // 손패가 줄 폭에 들어오도록 카드끼리 겹치는 정도를 맞춘다(너무 겹치면 가로 스크롤)
+  function fitHand() {
+    const h = document.querySelector('.hand'); if (!h) return;
+    const cs = h.querySelectorAll('.card'); if (cs.length < 2) return;
+    const w = cs[0].offsetWidth, cst = getComputedStyle(h);
+    const room = h.clientWidth - parseFloat(cst.paddingLeft) - parseFloat(cst.paddingRight);
+    const ov = Math.max(-w * 0.58, Math.min(-8, (room - w * cs.length) / (cs.length - 1)));
+    h.style.setProperty('--ov', ov.toFixed(1) + 'px');
+  }
+  addEventListener('resize', () => fitHand());
 
   // ── 오버레이 ──
   function renderOverlay() {
@@ -865,12 +897,25 @@
     } else if (S.modal === 'survey') h = surveyHtml();
     else if (S.modal === 'rules') h = rulesHtml();
     else if (S.modal === 'deck') h = deckEditHtml();
+    else if (S.modal === 'pile') h = pileHtml();
     else if (S.confirm) {
       h = `<div class="overlay"><div class="modal"><h2>${esc(S.confirm.title)}</h2><p>${esc(S.confirm.text)}</p><div class="row"><button class="btn pri" data-act="confirmyes">${esc(S.confirm.yes)}</button><button class="btn" data-act="confirmno">취소</button></div></div></div>`;
     }
     const old = ovl.querySelector('.modal'), keep = old && old.dataset.m && old.dataset.m === S.modal ? old.scrollTop : 0;
     ovl.innerHTML = h;
     if (keep) { const nw = ovl.querySelector('.modal'); if (nw) nw.scrollTop = keep; }
+  }
+
+  // 뽑을 덱·버린 덱 보기. 뽑을 덱은 순서가 드러나지 않게 비용·이름순으로 정렬한다
+  function pileHtml() {
+    const st = S.st; if (!st) return '';
+    const me = actingSide(), pl = st.players[me], k = S.pileK === 'discard' ? 'discard' : 'deck';
+    const sortK = (a, b) => CC.cardCost(st, CARDS[a.id]) - CC.cardCost(st, CARDS[b.id]) || CARDS[a.id].name.localeCompare(CARDS[b.id].name, 'ko');
+    const grid = (list, title, note) => `<h3>${title} <span class="sub">${list.length}장</span></h3>${note ? `<p class="sub">${note}</p>` : ''}<div class="pilegrid">${list.length ? list.map(c => cardFace(c, me, { tag: 'span' })).join('') : '<span class="sub">비어 있습니다.</span>'}</div>`;
+    const body = k === 'deck'
+      ? grid(pl.deck.slice().sort(sortK), '뽑을 덱', '뽑는 순서는 보이지 않도록 비용·이름순으로 정렬했습니다.')
+      : grid((pl.discard || []).slice().reverse(), '버린 덱', `최근에 버린 카드부터. 뽑을 덱이 비면 이 카드들을 섞어 새 뽑을 덱으로 씁니다${pl.shuffles ? ` (이번 판 ${pl.shuffles}번 섞음)` : ''}.`) + (pl.exhausted.length ? grid(pl.exhausted, '소멸', '이번 판에서 다시 쓰지 않습니다.') : '');
+    return `<div class="overlay"><div class="modal pilemodal" data-m="pile"><div class="decktabs"><button class="btn sm${k === 'deck' ? ' pri' : ''}" data-act="pile" data-k="deck">뽑을 덱</button><button class="btn sm${k === 'discard' ? ' pri' : ''}" data-act="pile" data-k="discard">버린 덱</button><span style="flex:1"></span><button class="btn sm" data-act="closemodal">닫기</button></div>${body}</div></div>`;
   }
 
   // ── 덱 편집 ──
@@ -929,9 +974,9 @@
       <h3>덱</h3><ul><li>덱은 왕 1기 포함 ${CC.DECK_RULES.size}장. 왕은 시작 보드에 놓습니다. 같은 주문은 ${CC.DECK_RULES.spellMax}장, 같은 기물은 ${CC.DECK_RULES.unitMax}장, 영웅 전용 카드는 ${CC.DECK_RULES.heroMax}장까지. 중립 카드(죽창맨·벽 세우기!·가시 함정!)는 모든 영웅이 씁니다. 로비의 '덱 편집'에서 바꾸고, 규칙에 안 맞으면 추천 덱으로 플레이합니다. 온라인에서는 각자 자기 덱을 씁니다.</li></ul>
       <h3>흐름</h3><ul><li>초기 배치: 선공은 덱의 기물을 뒤 1줄에 놓습니다. 후공은 선공의 배치를 본 뒤 뒤 2줄에 놓습니다. 양쪽의 배치 비용 상한은 각각 ${c.placeBudget}입니다. 초기 배치에서는 선언이 발동하지 않고 숙련이 오르지 않습니다.</li>
         <li>시작 손패 ${c.handStart}장(후공은 ${c.handStart + (c.secondExtraDraw || 0)}장), 멀리건 ${c.mulligan}회.${c.secondCoin ? ' 후공은 멀리건이 끝난 뒤 동전(0코스트, 이번 턴 행동권 +1, 1회용)을 받습니다.' : ''}</li>
-        <li>행동권은 1턴 1, 2턴 2, 3턴부터 3. 받은 기본 행동권만큼 카드를 뽑습니다(손패 상한 ${c.handMax}장, 넘치면 덱 맨 아래로).</li>
+        <li>행동권은 1턴 1, 2턴 2, 3턴부터 3. 받은 기본 행동권만큼 카드를 뽑습니다(손패 상한 ${c.handMax}장, 넘치면 버린 덱으로). 뽑을 덱이 비면 버린 덱을 섞어 새 뽑을 덱으로 씁니다.</li>
         <li>턴을 마치면 <b>턴을 마친 쪽 기물만</b> 자동 행동합니다.</li></ul>
-      <h3>행동권으로 하는 일</h3><ul><li>카드 사용: 기물은 내 진영(뒤 3줄) 빈 칸에, 주문은 대상에. 쓴 카드는 덱 맨 아래로 돌아갑니다(소멸 제외).</li>
+      <h3>행동권으로 하는 일</h3><ul><li>카드 사용: 기물은 내 진영(뒤 3줄) 빈 칸에, 주문은 대상에. 쓴 카드는 버린 덱으로 갑니다(소멸 카드는 게임에서 빠짐).</li>
         <li>행동(${c.actionCost}): 내 기물 하나를 직접 이동·공격. 같은 기물은 한 턴에 한 번. 왕은 이것으로만 1칸 움직입니다.</li>
         <li>강화(${c.upgradeCost})는 턴당 1회. 내 기물(왕 포함)의 공격력과 최대 체력이 각각 +1 오르고, 같은 카드를 다시 내도 유지됩니다. 숙련된 강화!를 쓰면 방향별 사거리 강화도 선택할 수 있습니다.</li>
         <li>투자: 이번 턴 행동권 n을 넘기면 다음 턴 n+1을 더 받습니다. 보유 상한 ${c.apCap}.</li></ul>
@@ -1133,6 +1178,7 @@
       case 'deckclose': S.modal = null; if (NET.role === 'guest') sendHello(); render(); break;
       case 'cfgreset': S.cfg = Object.assign({}, CC.DEFAULT_CFG); LS.set('cc.cfg', {}); render(); break;
       case 'rules': S.modal = 'rules'; renderOverlay(); break;
+      case 'pile': S.modal = 'pile'; S.pileK = b.dataset.k; renderOverlay(); break;
       case 'stats': S.screen = 'stats'; render(); break;
       case 'tolobby':
         if (S.screen === 'game' && st && st.phase !== 'over' && !S.confirm) { S.confirm = { title: '게임에서 나갈까요?', text: '진행 중인 판은 기록되지 않습니다.', yes: '나가기', then: 'tolobby' }; renderOverlay(); break; }
@@ -1200,7 +1246,7 @@
   });
   document.addEventListener('input', ev => { const t = ev.target; if (t.dataset.svs === 'note' && S.survey) S.survey.note = t.value.slice(0, 500); if (t.id === 'joincode') S.joinCode = t.value.toUpperCase(); });
   document.addEventListener('keydown', ev => {
-    if (ev.key === 'Escape') { if (S.pending) { clearPending(); S.msg = ''; render(); } else if (S.modal === 'rules') { S.modal = S.st && S.st.phase === 'over' ? 'over' : null; renderOverlay(); } else if (S.modal === 'deck') { S.modal = null; render(); } }
+    if (ev.key === 'Escape') { if (S.pending) { clearPending(); S.msg = ''; render(); } else if (S.modal === 'rules') { S.modal = S.st && S.st.phase === 'over' ? 'over' : null; renderOverlay(); } else if (S.modal === 'deck') { S.modal = null; render(); } else if (S.modal === 'pile') { S.modal = null; renderOverlay(); } }
   });
   function saveCfg() {
     const diff = {}; for (const k of Object.keys(S.cfg)) if (JSON.stringify(S.cfg[k]) !== JSON.stringify(CC.DEFAULT_CFG[k])) diff[k] = S.cfg[k];

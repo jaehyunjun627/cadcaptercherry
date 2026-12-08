@@ -51,11 +51,11 @@ const hpOf = (st, p) => CC.eff(st, p).hp;
   const card = pl.deck.find(x => x.id === 'summoner');
   const result = CC.apply(st, 'A', { t: 'place', uid: card.uid, c: 2, d: 16 });
   ok(result.ok && result.ev.some(e => e.k === 'deploy') && !st.pieces.some(p => p.token) &&
-    !st.log.some(l => l.t.includes('선언:')) && pl.mastery[card.uid] === undefined && pl.deck.at(-1) === card,
-  '초기 소환사는 배치되고 덱 밑으로 이동하지만 토큰·선언·숙련은 없음');
+    !st.log.some(l => l.t.includes('선언:')) && pl.mastery[card.uid] === undefined && pl.discard.at(-1) === card && !pl.deck.includes(card),
+  '초기 소환사는 배치되고 버린 덱으로 가지만 토큰·선언·숙련은 없음');
   st.phase = 'play';
   pl.ap = 2;
-  pl.hand.push(pl.deck.pop());
+  pl.hand.push(pl.discard.pop());
   const play = CC.apply(st, 'A', { t: 'play', uid: card.uid, c: 6, d: 14 });
   ok(play.ok && pl.mastery[card.uid] === 1 && st.pieces.filter(p => p.card === 'minisk').length === 1,
     '초기 배치에 쓴 소환사의 첫 정규 사용은 숙련 1로 선언 발동');
@@ -201,10 +201,9 @@ for (const first of ['A', 'B']) {
 {
   const st = blank('acrobat', 'chessking');
   const uid = give(st, 'A', 'ghost');
-  st.players.A.deck.push({ uid, id: 'dummy' }); st.players.A.deck.pop();
   CC.apply(st, 'A', { t: 'play', uid, c: 3, d: 11 });
   const gh = st.pieces.find(p => p.card === 'ghost');
-  ok(st.players.A.deck[st.players.A.deck.length - 1].uid === uid, '유령 카드는 사용 후 덱 맨 아래');
+  ok(st.players.A.discard.at(-1).uid === uid, '유령 카드는 사용 후 버린 덱으로');
   gh.dmg = gh.hp - 1; gh.c = 3; gh.d = 9; put(st, 'B', 'pawn', 3, 7);
   endB(st);
   ok(!alive(st, gh) && (st.players.A.deck[0].uid === uid || st.players.A.hand.some(x => x.uid === uid)), '유령 유언: 덱 맨 위로(다음 드로우로 손에 옴)');
@@ -239,7 +238,7 @@ for (const first of ['A', 'B']) {
   const uid = give(st, 'A', 'fireball');
   CC.apply(st, 'A', { t: 'play', uid, c: 3, d: 7 });
   ok(a.dmg === 1 && b.dmg === 0, '파이어볼 N=1은 한 칸');
-  st.players.A.hand.push(st.players.A.deck.pop());
+  st.players.A.hand.push(st.players.A.discard.pop());
   CC.apply(st, 'A', { t: 'play', uid, c: 3, d: 7 });
   ok(a.dmg === 2 && b.dmg === 1 && own.dmg === 0, '파이어볼 N=2는 반경 1, 아군 제외');
 }
@@ -352,7 +351,7 @@ for (const first of ['A', 'B']) {
   const cnt = () => st.pieces.filter(p => p.card === 'minisk').length;
   CC.apply(st, 'A', { t: 'play', uid: u1, c: 2, d: 14 }); const a1 = cnt();
   // 같은 카드(u1)를 다시 손에 넣어 두 번째 사용
-  const pl = st.players.A; const back = pl.deck.findIndex(x => x.uid === u1); pl.hand.push(pl.deck.splice(back, 1)[0]);
+  const pl = st.players.A; const back = pl.discard.findIndex(x => x.uid === u1); pl.hand.push(pl.discard.splice(back, 1)[0]);
   CC.apply(st, 'A', { t: 'play', uid: u1, c: 6, d: 14 }); const a2 = cnt() - a1;
   CC.apply(st, 'A', { t: 'play', uid: u2, c: 4, d: 12 }); const a3 = cnt() - a1 - a2;
   ok(a1 === 1 && a2 === 2 && a3 === 1 && pl.mastery[u1] === 2 && pl.mastery[u2] === 1, `소환사 숙련은 카드마다 따로 (1장째 ${a1}, 같은 카드 두 번째 ${a2}, 다른 카드 ${a3})`);
@@ -385,8 +384,8 @@ for (const first of ['A', 'B']) {
   endA(st); endB(st);
   ok(CC.upgradesLeft(st, 'A') === 1, '새 턴에 기본 강화 횟수 복구');
   st.pieces = st.pieces.filter(p => p !== first);
-  const i = pl.deck.findIndex(c => c.uid === uid);
-  if (i >= 0) pl.hand.push(pl.deck.splice(i, 1)[0]);
+  const i = pl.discard.findIndex(c => c.uid === uid);
+  if (i >= 0) pl.hand.push(pl.discard.splice(i, 1)[0]);
   deploy(uid, 2); deploy(otherUid, 6);
   const replayed = st.pieces.find(p => p.cardUid === uid), other = st.pieces.find(p => p.cardUid === otherUid);
   ok(replayed?.atk === 4 && replayed.hp === 3 && other?.atk === 3 && other.hp === 2, '같은 UID에만 강화가 남음');
@@ -561,6 +560,36 @@ for (const linkbotFuture of [true, false]) {
   const later = s2.pieces.find(p => p.card === 'cannon');
   ok([l, r1, r2, later, CC.kingOf(s2, 'A')].every(p => { const e = CC.eff(s2, p), base = p.king ? 3 : CC.CARDS[p.card].atk; return e.atk === base + 1; }) &&
     CC.eff(s2, wall).atk === 0 && CC.eff(s2, CC.kingOf(s2, 'B')).atk === 3, '링크봇 강화: 링크봇·필드 로봇·나중 로봇·기술로봇 왕 모두 +1 (중립 벽·상대 왕 제외)');
+}
+
+// ── 버린 덱 · 다시 섞기 ──
+{
+  const st = blank('chessking', 'engineer');
+  const pl = st.players.A;
+  const u = give(st, 'A', 'gust'), w = put(st, 'B', 'wall', 4, 6);
+  CC.apply(st, 'A', { t: 'play', uid: u, pid: w.id, dir: 0 });
+  ok(pl.discard.some(x => x.uid === u) && !pl.deck.some(x => x.uid === u), '쓴 카드는 버린 덱으로 (뽑을 덱에 안 섞임)');
+  // 뽑을 덱을 비우고 턴을 넘기면 버린 덱을 섞어 다시 뽑는다
+  pl.discard.push(...pl.deck.splice(0)); const total = pl.discard.length;
+  endA(st); st.active = 'B'; CC.apply(st, 'B', { t: 'end' });
+  ok(pl.shuffles === 1 && pl.discard.length === 0 && pl.hand.length === 3 && pl.deck.length === total - 3,
+    '뽑을 덱이 비면 버린 덱을 섞어 뽑음 (섞은 횟수 ' + pl.shuffles + ', 손패 ' + pl.hand.length + ')');
+  // 둘 다 비면 드로우를 건너뜀
+  pl.deck = []; pl.discard = []; const h = pl.hand.length;
+  endA(st); st.active = 'B'; CC.apply(st, 'B', { t: 'end' });
+  ok(pl.hand.length === h && pl.shuffles === 1, '뽑을 덱·버린 덱이 모두 비면 드로우 없음');
+  // 손패가 가득 차면 뽑은 카드는 버린 덱으로
+  const s2 = blank('chessking', 'engineer'); const p2 = s2.players.A;
+  for (let i = 0; i < s2.cfg.handMax; i++) give(s2, 'A', 'pawn');
+  const top = p2.deck[0];
+  endA(s2); s2.active = 'B'; CC.apply(s2, 'B', { t: 'end' });
+  ok(p2.hand.length === s2.cfg.handMax && p2.discard.includes(top), '손패가 가득 차면 뽑은 카드는 버린 덱으로');
+  // 카드는 어디에도 사라지지 않는다(손패 + 뽑을 덱 + 버린 덱 + 소멸 = 14, 판 끝까지 봇 대전)
+  const BOT = require('../js/bot.js');
+  const g = CC.newGame({ heroA: 'acrobat', heroB: 'engineer', seed: 11 });
+  let bad = 0, n = 0;
+  while (g.phase !== 'over' && n++ < 400) { BOT.playTurn(g, g.active); for (const s of ['A', 'B']) { const q = g.players[s]; const c = q.hand.filter(x => x.id !== 'coin').length + q.deck.length + q.discard.length + q.exhausted.length; if (c !== CC.DECK_RULES.drawSize) bad++; } }
+  ok(bad === 0 && (g.players.A.shuffles + g.players.B.shuffles) > 0, '봇 대전 한 판 동안 카드 수 보존, 다시 섞기 발생');
 }
 
 console.log(`\n${pass} 통과 · ${fail} 실패`);

@@ -222,8 +222,11 @@
       if (al.length) { const r = al[Math.floor(rnd(st) * al.length)]; r.atk += p.atk; r.hp += p.hp; log(st, `유언: ${nameOf(st, r)}에 공 +${p.atk}, 체 +${p.hp}`); }
     }
     if (p.abil.includes('deathTop') && p.cardUid) {
-      const i = pl.deck.findIndex(x => x.uid === p.cardUid);
-      if (i >= 0) { pl.deck.unshift(pl.deck.splice(i, 1)[0]); log(st, `유언: ${CARDS[p.card].name}이(가) 덱 맨 위로`); }
+      // 버린 덱(보통 여기 있음)이나 뽑을 덱에서 찾아 뽑을 덱 맨 위로
+      for (const pile of [discardOf(pl), pl.deck]) {
+        const i = pile.findIndex(x => x.uid === p.cardUid);
+        if (i >= 0) { pl.deck.unshift(pile.splice(i, 1)[0]); log(st, `유언: ${CARDS[p.card].name}이(가) 덱 맨 위로`); break; }
+      }
     }
   }
 
@@ -273,7 +276,7 @@
       const deck = shuffle(st, list.map((id, i) => ({ uid: side + i, id })));
       st.players[side] = {
         hero: heroId, deck, hand: [], exhausted: [], ap: 0, baseAp: 0, apBonus: 0, invested: 0, turn: 0,
-        mastery: {}, masterN: 0, cardUpgrades: {}, rb: { atk: 0, hp: 0, dir: [0, 0, 0, 0, 0, 0] },
+        discard: [], shuffles: 0, mastery: {}, masterN: 0, cardUpgrades: {}, rb: { atk: 0, hp: 0, dir: [0, 0, 0, 0, 0, 0] },
         deaths: 0, undeadDeaths: 0, placeSpent: 0,
       };
       addPiece(st, side, 'king', CENTER.c, side === 'A' ? MAXD : 0, {
@@ -305,13 +308,23 @@
   }
 
   // ── 턴 흐름 ──
+  // 쓴 카드는 버린 덱으로 간다. 뽑을 덱이 비면 버린 덱을 섞어 새 뽑을 덱으로 만든다.
+  const discardOf = pl => (pl.discard || (pl.discard = []));
+  function reshuffle(st, side) {
+    const pl = st.players[side], dis = discardOf(pl);
+    if (!dis.length) return false;
+    pl.deck = shuffle(st, dis.splice(0));
+    pl.shuffles = (pl.shuffles || 0) + 1;
+    log(st, `${sideName(st, side)} 버린 덱 ${pl.deck.length}장을 섞어 뽑을 덱으로`);
+    return true;
+  }
   function draw(st, side, n) {
     const pl = st.players[side];
     for (let i = 0; i < n; i++) {
-      if (!pl.deck.length) { log(st, `${sideName(st, side)} 덱이 비어 드로우를 건너뜀`); return; }
+      if (!pl.deck.length && !reshuffle(st, side)) { log(st, `${sideName(st, side)} 뽑을 카드가 없어 드로우를 건너뜀`); return; }
       const c = pl.deck.shift();
       pl.drawn = (pl.drawn || 0) + 1;
-      if (pl.hand.length >= st.cfg.handMax) { pl.deck.push(c); log(st, `${sideName(st, side)} 손패가 가득 차 ${CARDS[c.id].name}이(가) 덱 맨 아래로`); }
+      if (pl.hand.length >= st.cfg.handMax) { discardOf(pl).push(c); log(st, `${sideName(st, side)} 손패가 가득 차 ${CARDS[c.id].name}이(가) 버린 덱으로`); }
       else pl.hand.push(c);
     }
   }
@@ -634,7 +647,7 @@
         if (pl.placeSpent + cd.cost > cfg.placeBudget) return `초기 배치 비용 합계는 ${cfg.placeBudget}까지입니다`;
         const rows = placementRows(st, side);
         if (!valid(st, a.c, a.d) || pieceAt(st, a.c, a.d) || depth(side, a.d) >= rows) return `뒤 ${rows}줄의 빈 칸에만 배치할 수 있습니다`;
-        pl.deck.splice(idx, 1); pl.deck.push(card);
+        pl.deck.splice(idx, 1); discardOf(pl).push(card);
         pl.placeSpent += cd.cost;
         createUnit(st, side, card.id, a.c, a.d, ev, 0, card.uid, null);
         resolveDeaths(st, ev);
@@ -662,6 +675,7 @@
       const out = idxs.sort((x, y) => y - x).map(i => pl.hand.splice(i, 1)[0]);
       draw(st, side, out.length);
       for (const c of out.reverse()) pl.deck.push(c);
+      if (out.length) shuffle(st, pl.deck); // 바꾼 카드는 뽑을 덱에 섞어 넣는다
       log(st, `${sideName(st, side)} 멀리건 ${out.length}장 교체`);
       if (side === st.first) st.active = other(side);
       else {
@@ -856,7 +870,7 @@
           if (exIdx >= 0) {
             const exIdxNow = pl.hand.findIndex(x => x.uid === a.ex);
             const exCard = pl.hand.splice(exIdxNow, 1)[0];
-            pl.exhausted.push(exCard);
+            if (exCard.id !== 'coin') pl.exhausted.push(exCard); // 동전은 1회용이라 소멸 더미에도 남지 않음
             log(st, `${CARDS[exCard.id].name} 소멸`);
           }
           exhaust = true;
@@ -889,7 +903,7 @@
       }
     }
     if (card.id === 'coin') { /* 1회용: 덱으로 돌아가지 않고 사라진다 */ }
-    else if (exhaust) { pl.exhausted.push(card); log(st, `${cd.name} 소멸`); } else pl.deck.push(card);
+    else if (exhaust) { pl.exhausted.push(card); log(st, `${cd.name} 소멸`); } else discardOf(pl).push(card);
     resolveDeaths(st, ev);
     checkOver(st);
     return null;
