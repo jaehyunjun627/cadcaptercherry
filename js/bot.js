@@ -88,6 +88,20 @@
         if (nb.length >= 2) return { t: 'play', uid: merge.uid, pids: [a.id, nb[0].id, nb[1].id] };
       }
     }
+    const sweep = has('sweep');
+    if (sweep && foes.filter(p => p.token).length >= 2) return { t: 'play', uid: sweep.uid };
+    for (const id of ['whirl', 'fireball']) {
+      const c = has(id); if (!c) continue;
+      const r = id === 'whirl' ? 1 : (pl.mastery[c.uid] || 0), dmg = id === 'whirl' ? 2 : 1;
+      let best = null, bs = 0;
+      for (const x of CC.ALL_CELLS) {
+        if (st.removed[CC.key(x.c, x.d)]) continue;
+        let sc = 0;
+        for (const q of foes) if (CC.hexDist(q, x) <= r) sc += CC.eff(st, q).hp <= dmg ? 3 : 1;
+        if (sc > bs) { bs = sc; best = x; }
+      }
+      if (best && bs >= (id === 'whirl' ? 4 : 3)) return { t: 'play', uid: c.uid, c: best.c, d: best.d };
+    }
     const gust = has('gust');
     if (gust && myKing) {
       const threat = foes.filter(p => !p.king && CC.hexDist(p, myKing) <= 2).sort((a, b) => CC.eff(st, b).atk - CC.eff(st, a).atk)[0];
@@ -107,7 +121,12 @@
         const ranged = u.cd.rng >= 2;
         cells.sort((a, b) => (CC.hexDist(a, enKing) - CC.hexDist(b, enKing)) * (ranged ? -0.5 : 1) || (Math.random() - 0.5));
         const cell = cells[0];
-        return { t: 'play', uid: u.uid, c: cell.c, d: cell.d };
+        const a = { t: 'play', uid: u.uid, c: cell.c, d: cell.d };
+        if (u.cd.deploy === 'herald') {
+          const al = own.filter(p => !p.king && !p.abil.includes('noAct')).sort((x, y) => CC.hexDist(x, enKing) - CC.hexDist(y, enKing))[0];
+          if (al) a.pid = al.id;
+        }
+        return a;
       }
     }
     // 6) 남은 행동권: 비싼 카드가 손에 있으면 투자, 아니면 강화

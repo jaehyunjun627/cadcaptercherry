@@ -95,7 +95,10 @@
     if (p.race === 'chess') {
       link = linkCount(st, p);
       const b = p.king ? HEROES[st.players[p.side].hero].kingLink : CARDS[p.card].link;
-      if (link && b) { atk += link * (b.atk || 0); hp += link * (b.hp || 0); rng += link * (b.rng || 0); mv += link * (b.mv || 0); }
+      if (link && b) {
+        const m = st.pieces.some(q => q.side === p.side && q !== p && q.abil.includes('banner') && hexDist(q, p) === 1) ? 2 : 1;
+        atk += m * link * (b.atk || 0); hp += m * link * (b.hp || 0); rng += m * link * (b.rng || 0); mv += m * link * (b.mv || 0);
+      }
     }
     if (p.race === 'robot' && !p.king) {
       const rb = st.players[p.side].rb;
@@ -110,8 +113,10 @@
     pos = pos || p; e = e || eff(st, p);
     const dist = hexDist(pos, q);
     if (dist < 1) return false;
+    const secs = sectors(p.side, pos, q), only = CARDS[p.card].atkSectors;
+    if (only && !secs.some(s => only.includes(s))) return false;
     let bonus = 0;
-    for (const s of sectors(p.side, pos, q)) bonus = Math.max(bonus, e.dir[s]);
+    for (const s of secs) bonus = Math.max(bonus, e.dir[s]);
     return dist <= e.rng + bonus;
   }
   function enemiesInRange(st, p, pos) {
@@ -133,7 +138,25 @@
   }
 
   // ── 피해·사망 ──
-  function dealDamage(st, t, amt) { if (amt > 0) t.dmg += amt; }
+  function dealDamage(st, t, amt, src) { if (amt > 0) { t.dmg += amt; t.lastHit = src ? src.id : null; } }
+  // 피해를 실제로 받을 기물: 방패봇(인접 아군 로봇 대신), 철통 근위병(인접한 왕을 노린 공격 대신)
+  function redirect(st, t, isAttack) {
+    if (isAttack && t.king) {
+      const g = st.pieces.find(q => q.side === t.side && q !== t && q.abil.includes('guard') && hexDist(q, t) === 1);
+      if (g) return g;
+    }
+    if (t.race === 'robot' && !t.king && !t.abil.includes('shield')) {
+      const sh = st.pieces.find(q => q.side === t.side && q !== t && q.abil.includes('shield') && hexDist(q, t) === 1);
+      if (sh) return sh;
+    }
+    return t;
+  }
+  function hit(st, t, amt, src, ev, extra, isAttack) {
+    const r = redirect(st, t, isAttack);
+    dealDamage(st, r, amt, src);
+    ev.push(Object.assign({ k: 'atk', tid: r.id, to: { c: r.c, d: r.d }, dmg: amt }, extra || {}));
+    return r;
+  }
 
   function resolveDeaths(st, ev) {
     for (let guard = 0; guard < 300; guard++) {
@@ -147,28 +170,52 @@
 
   function kill(st, p, ev, cause) {
     if (!st.pieces.includes(p)) return;
-    const hpNow = eff(st, p).hp;
+    const e0 = eff(st, p), hpNow = e0.hp;
     st.pieces = st.pieces.filter(q => q !== p);
-    ev.push({ k: 'die', pid: p.id, side: p.side, at: { c: p.c, d: p.d }, name: nameOf(st, p), cause });
+    ev.push({ k: 'die', pid: p.id, side: p.side, at: { c: p.c, d: p.d }, name: nameOf(st, p), card: p.card, king: p.king, token: p.token, cause });
     const why = cause === 'shrink' ? ' (맵 축소)' : cause === 'overflow' ? ' (토큰 상한 초과)' : cause === 'harvest' ? ' (영혼 수확)' : '';
     log(st, `${sideName(st, p.side)}의 ${nameOf(st, p)} 사망${why}`);
     if (p.king) {
       st.kingDead[p.side] = true; st.kingHpAt[p.side] = hpNow;
       return;
     }
+    if (cause === 'overflow') return; // 토큰 상한 초과는 '소멸': 사망 효과·집계 없음 (무덤 무한 소환 방지)
     const pl = st.players[p.side];
     pl.deaths++;
     if (p.race === 'undead') pl.undeadDeaths++;
     if (p.card === 'minisk') st.miniDeaths = (st.miniDeaths || 0) + 1;
     for (const q of st.pieces) if (q.side === p.side && q.abil.includes('mourn')) q.atk += 1;
+    st.deadThisTurn.push({ side: p.side, c: p.c, d: p.d });
+    const killer = p.lastHit != null ? pieceById(st, p.lastHit) : null;
+    if (killer && killer.side !== p.side) {
+      if (killer.abil.includes('absorb') && e0.atk > 0) { killer.atk += e0.atk; log(st, `${nameOf(st, killer)}이(가) 공격력 ${e0.atk} 흡수`); }
+      if (p.abil.includes('deathRat')) { killer.atk = Math.max(0, killer.atk - 1); log(st, `유언: ${nameOf(st, killer)} 공격력 -1`); }
+    }
+    for (const t of st.pieces.filter(q => q.side === p.side && q.abil.includes('tomb') && hexDist(q, p) === 1)) {
+      const cell = firstEmptyAdj(st, t);
+      if (cell) { summon(st, p.side, 'minisk', cell.c, cell.d, ev); log(st, '무덤에서 꼬마 해골이 기어 나옴'); }
+    }
     if (p.abil.includes('deathSkull')) summonBehindEnemyKing(st, p.side, ev);
     if (p.abil.includes('deathBomb')) {
-      for (const q of st.pieces.slice()) if (q.side !== p.side && hexDist(q, p) <= 2) {
-        dealDamage(st, q, 1); ev.push({ k: 'atk', from: { c: p.c, d: p.d }, to: { c: q.c, d: q.d }, tid: q.id, dmg: 1, fx: 'bomb' });
-      }
+      for (const q of st.pieces.slice()) if (q.side !== p.side && hexDist(q, p) <= 2) hit(st, q, 1, p, ev, { from: { c: p.c, d: p.d }, fx: 'bomb' });
+    }
+    if (p.abil.includes('deathBoom')) {
+      for (const q of st.pieces.slice()) if (hexDist(q, p) === 1) hit(st, q, 2, p, ev, { from: { c: p.c, d: p.d }, fx: 'bomb' });
+    }
+    if (p.abil.includes('deathScrap')) {
+      const al = st.pieces.filter(q => q.side === p.side && q.race === 'robot' && !q.king);
+      if (al.length) { const r = al[Math.floor(rnd(st) * al.length)]; r.atk += p.atk; r.hp += p.hp; log(st, `유언: ${nameOf(st, r)}에 공 +${p.atk}, 체 +${p.hp}`); }
+    }
+    if (p.abil.includes('deathTop') && p.cardUid) {
+      const i = pl.deck.findIndex(x => x.uid === p.cardUid);
+      if (i >= 0) { pl.deck.unshift(pl.deck.splice(i, 1)[0]); log(st, `유언: ${CARDS[p.card].name}이(가) 덱 맨 위로`); }
     }
   }
 
+  function firstEmptyAdj(st, p) {
+    for (const i of MOVE_TIE) { const v = dirVec(p.side, i), c = p.c + v[0], d = p.d + v[1]; if (valid(st, c, d) && !pieceAt(st, c, d)) return { c, d }; }
+    return null;
+  }
   function summon(st, side, cardId, c, d, ev) {
     if (!valid(st, c, d) || pieceAt(st, c, d)) return null;
     const n = st.pieces.filter(q => q.side === side && q.token).length;
@@ -193,7 +240,7 @@
     const st = {
       v: 1, cfg, seed, rng: seed, seq: 0, phase: 'place', round: 1, first: 'A', active: 'A', turnSide: null,
       pieces: [], nextId: 1, removed: {}, marked: {}, trees: {}, log: [], lastEvents: [], lastSide: null,
-      winner: null, reason: '', miniDeaths: 0, kingDead: {}, kingHpAt: {}, turnSecs: 0,
+      winner: null, reason: '', miniDeaths: 0, deadThisTurn: [], kingDead: {}, kingHpAt: {}, turnSecs: 0,
       stats: { played: { A: {}, B: {} }, upgrades: { A: 0, B: 0 }, invests: { A: 0, B: 0 }, manuals: { A: 0, B: 0 }, turns: 0 },
       players: {},
     };
@@ -202,7 +249,8 @@
     for (const side of ['A', 'B']) {
       const heroId = side === 'A' ? opt.heroA : opt.heroB;
       const hero = HEROES[heroId];
-      const list = (opt.decks && opt.decks[side]) || hero.deck;
+      let list = opt.decks && opt.decks[side];
+      if (!list || DATA.validateDeck(heroId, list)) list = hero.deck;
       const deck = shuffle(st, list.map((id, i) => ({ uid: side + i, id })));
       st.players[side] = {
         hero: heroId, deck, hand: [], exhausted: [], ap: 0, baseAp: 0, apBonus: 0, invested: 0, turn: 0,
@@ -238,6 +286,7 @@
     pl.ap = Math.min(st.cfg.apCap, base + pl.apBonus);
     pl.apBonus = 0; pl.invested = 0;
     for (const p of st.pieces) if (p.side === side) { p.moved = 0; p.manual = false; }
+    st.deadThisTurn = [];
     draw(st, side, base);
     st.turnSecs = base * st.cfg.secPerAp;
     st.stats.turns++;
@@ -291,19 +340,38 @@
 
   // ── 자동 행동 ──
   function autoMove(st, p, ev) {
-    const e = eff(st, p), ek = kingOf(st, other(p.side));
+    const e = eff(st, p), ek = kingOf(st, other(p.side)), cd = CARDS[p.card];
     if (!ek) return;
     let steps = e.mv;
     const path = [{ c: p.c, d: p.d }];
-    while (steps > 0) {
+    if (p.abil.includes('jump')) {
+      // 유령: 이동거리 안의 빈 칸 중 상대 왕에 가장 가까운 칸으로 뛰어넘어 간다
+      if (steps > 0 && !enemiesInRange(st, p, p).length) {
+        let best = null, bd = hexDist(p, ek), bn = 99;
+        for (const x of ALL_CELLS) {
+          const n = hexDist(p, x);
+          if (n < 1 || n > steps || !valid(st, x.c, x.d) || pieceAt(st, x.c, x.d)) continue;
+          const dd = hexDist(x, ek);
+          if (dd < bd || (best && dd === bd && n < bn)) { best = x; bd = dd; bn = n; }
+        }
+        if (best) { p.c = best.c; p.d = best.d; p.moved += bn; path.push({ c: p.c, d: p.d }); }
+      }
+    } else while (steps > 0) {
       if (enemiesInRange(st, p, p).length) break;
-      const cur = hexDist(p, ek);
-      let best = null, bestD = cur;
-      for (const i of MOVE_TIE) {
-        const v = dirVec(p.side, i), c = p.c + v[0], d = p.d + v[1];
-        if (!valid(st, c, d) || pieceAt(st, c, d)) continue;
-        const dd = hexDist({ c, d }, ek);
-        if (dd < bestD) { best = { c, d }; bestD = dd; }
+      let best = null;
+      if (cd.straight) {
+        const v = dirVec(p.side, 0), c = p.c + v[0], d = p.d + v[1];
+        if (valid(st, c, d) && !pieceAt(st, c, d)) best = { c, d };
+      } else {
+        // 방향이 정해진 기물(비숍)은 전진만 하므로 거리가 같아도 나아간다
+        const cur = hexDist(p, ek), dirs = cd.moveDirs ? MOVE_TIE.filter(i => cd.moveDirs.includes(i)) : MOVE_TIE;
+        let bestD = cd.moveDirs ? cur + 0.5 : cur;
+        for (const i of dirs) {
+          const v = dirVec(p.side, i), c = p.c + v[0], d = p.d + v[1];
+          if (!valid(st, c, d) || pieceAt(st, c, d)) continue;
+          const dd = hexDist({ c, d }, ek);
+          if (dd < bestD) { best = { c, d }; bestD = dd; }
+        }
       }
       if (!best) break;
       p.c = best.c; p.d = best.d; p.moved++; steps--;
@@ -315,10 +383,11 @@
     const e = eff(st, p);
     let targets = [primary];
     if (p.abil.includes('multi3')) targets = targets.concat(sortTargets(st, p, enemiesInRange(st, p, p).filter(q => q !== primary), p).slice(0, 2));
+    if (p.abil.includes('cleave')) targets = targets.concat(st.pieces.filter(q => q.side !== p.side && q !== primary && hexDist(q, p) === 1));
     for (const t of targets) {
-      dealDamage(st, t, e.atk);
-      ev.push({ k: 'atk', pid: p.id, tid: t.id, from: { c: p.c, d: p.d }, to: { c: t.c, d: t.d }, dmg: e.atk });
-      log(st, `${nameOf(st, p)} → ${nameOf(st, t)} ${e.atk} 피해`);
+      if (!st.pieces.includes(t)) continue;
+      const r = hit(st, t, e.atk, p, ev, { pid: p.id, from: { c: p.c, d: p.d } }, true);
+      log(st, `${nameOf(st, p)} → ${nameOf(st, r)} ${e.atk} 피해${r !== t ? ' (' + nameOf(st, t) + ' 대신)' : ''}`);
     }
     resolveDeaths(st, ev);
   }
@@ -333,8 +402,17 @@
     for (const p of order) {
       if (!st.pieces.includes(p)) continue;
       autoAct(st, p, ev);
-      if (st.kingDead.A || st.kingDead.B) break;
+      if (st.kingDead.A || st.kingDead.B) return;
     }
+    // 뼈다귀 마법사: 이번 턴에 죽은 아군 하나를 그 자리에 꼬마 해골로
+    for (const m of st.pieces.filter(q => q.side === side && q.abil.includes('revive'))) {
+      const x = st.deadThisTurn.find(y => y.side === side && !y.used && valid(st, y.c, y.d) && !pieceAt(st, y.c, y.d));
+      if (!x) continue;
+      x.used = true;
+      summon(st, side, 'minisk', x.c, x.d, ev);
+      log(st, `${nameOf(st, m)}이(가) 꼬마 해골을 되살림`);
+    }
+    resolveDeaths(st, ev);
   }
   function endTurn(st, side, ev) {
     autoPhase(st, side, ev);
@@ -351,12 +429,23 @@
     return p.king ? Math.max(mv, st.cfg.kingManualMove) : mv;
   }
   function reachable(st, p) {
-    const max = manualMoveRange(st, p), out = [], seen = { [key(p.c, p.d)]: 0 };
+    const max = manualMoveRange(st, p), out = [], cd = CARDS[p.card];
+    if (max <= 0) return out;
+    if (p.abil.includes('jump')) {
+      return ALL_CELLS.filter(x => { const n = hexDist(p, x); return n >= 1 && n <= max && valid(st, x.c, x.d) && !pieceAt(st, x.c, x.d); })
+        .map(x => ({ c: x.c, d: x.d, n: hexDist(p, x) }));
+    }
+    if (cd.straight) {
+      const v = dirVec(p.side, 0); let c = p.c, d = p.d;
+      for (let n = 1; n <= max; n++) { c += v[0]; d += v[1]; if (!valid(st, c, d) || pieceAt(st, c, d)) break; out.push({ c, d, n }); }
+      return out;
+    }
+    const dirs = cd.moveDirs || [0, 1, 2, 3, 4, 5], seen = { [key(p.c, p.d)]: 0 };
     let frontier = [{ c: p.c, d: p.d }];
     for (let n = 1; n <= max; n++) {
       const nxt = [];
-      for (const f of frontier) for (let i = 0; i < 6; i++) {
-        const v = DIRV[i], c = f.c + v[0], d = f.d + v[1], k = key(c, d);
+      for (const f of frontier) for (const i of dirs) {
+        const v = dirVec(p.side, i), c = f.c + v[0], d = f.d + v[1], k = key(c, d);
         if (k in seen || !valid(st, c, d) || pieceAt(st, c, d)) continue;
         seen[k] = n; out.push({ c, d, n }); nxt.push({ c, d });
       }
@@ -389,7 +478,7 @@
     if (!card) return null;
     const cd = CARDS[card.id];
     const own = st.pieces.filter(p => p.side === side), en = st.pieces.filter(p => p.side !== side);
-    if (cd.type === 'unit') return { kind: 'cell', cells: unitCells(st, side) };
+    if (cd.type === 'unit') return { kind: 'cell', cells: unitCells(st, side), ally: cd.deploy === 'herald' };
     switch (cd.target) {
       case 'ownChess': return { kind: 'piece', pids: own.filter(p => !p.king && p.race === 'chess').map(p => p.id) };
       case 'ownNonKing': return { kind: 'piece', pids: own.filter(p => !p.king).map(p => p.id) };
@@ -397,6 +486,7 @@
       case 'anyPieceExhaust': return { kind: 'pieceEx', pids: st.pieces.map(p => p.id) };
       case 'robots3': return { kind: 'multi', n: 3, pids: own.filter(p => !p.king && p.race === 'robot').map(p => p.id) };
       case 'dir': return { kind: 'dir' };
+      case 'anyCell': return { kind: 'anyCell' };
       default: return { kind: 'none' };
     }
   }
@@ -439,7 +529,7 @@
         pl.deck.splice(idx, 1); pl.deck.push(card);
         pl.placeSpent += cd.cost;
         const N = (pl.mastery[card.uid] || 0) + 1; if (cd.mastery) pl.mastery[card.uid] = N;
-        createUnit(st, side, card.id, a.c, a.d, ev, N);
+        createUnit(st, side, card.id, a.c, a.d, ev, N, card.uid, null);
         resolveDeaths(st, ev);
         return null;
       }
@@ -489,8 +579,9 @@
     return '알 수 없는 액션';
   }
 
-  function createUnit(st, side, id, c, d, ev, N) {
+  function createUnit(st, side, id, c, d, ev, N, uid, a) {
     const p = addPiece(st, side, id, c, d);
+    p.cardUid = uid || null;
     ev.push({ k: 'deploy', pid: p.id, side, at: { c, d } });
     log(st, `${sideName(st, side)} ${CARDS[id].name} 배치`);
     if (CARDS[id].deploy === 'summonN') {
@@ -501,6 +592,38 @@
         if (valid(st, nc, nd) && !pieceAt(st, nc, nd)) { summon(st, side, 'minisk', nc, nd, ev); left--; }
       }
       log(st, `선언: 꼬마 해골 ${N - left}마리 소환 (N=${N})`);
+    }
+    const dep = CARDS[id].deploy;
+    if (dep === 'pawnTok') { const cell = firstEmptyAdj(st, p); if (cell) { summon(st, side, 'pawntok', cell.c, cell.d, ev); log(st, '선언: 통통 폰 소환'); } }
+    if (dep === 'spanner') {
+      const rs = st.pieces.filter(q => q.side === side && q !== p && q.race === 'robot' && !q.king && hexDist(q, p) === 1);
+      if (rs.length) {
+        const r = rs[Math.floor(rnd(st) * rs.length)], stt = ['atk', 'hp', 'rng'][Math.floor(rnd(st) * 3)], dd = Math.floor(rnd(st) * 6);
+        applyUpgradeTo(r, stt, 1, dd);
+        log(st, `선언: ${nameOf(st, r)} ${STAT_KO[stt]}${stt === 'rng' ? '(' + DIR_NAMES[dd] + ')' : ''} +1`);
+      }
+    }
+    if (dep === 'magnet') {
+      const t = sortTargets(st, p, enemiesInRange(st, p, p), p)[0];
+      if (t) {
+        let best = null, bd = hexDist(t, p);
+        for (const i of MOVE_TIE) {
+          const v = dirVec(side, i), nc = t.c + v[0], nd = t.d + v[1];
+          if (!valid(st, nc, nd) || pieceAt(st, nc, nd)) continue;
+          const dd = hexDist({ c: nc, d: nd }, p);
+          if (dd < bd) { best = { c: nc, d: nd }; bd = dd; }
+        }
+        if (best) {
+          ev.push({ k: 'move', pid: t.id, side: t.side, path: [{ c: t.c, d: t.d }, best], fx: 'push' });
+          t.c = best.c; t.d = best.d;
+          log(st, `선언: ${nameOf(st, t)}을(를) 1칸 끌어옴`);
+        }
+      }
+    }
+    if (dep === 'digger') { const n = st.players[side].deaths; p.atk += n; log(st, `선언: 공격력 +${n}`); }
+    if (dep === 'herald' && a && a.pid != null) {
+      const al = pieceById(st, a.pid);
+      if (al && al.side === side && al !== p) { log(st, `선언: ${nameOf(st, al)} 즉시 행동`); autoAct(st, al, ev); }
     }
     return p;
   }
@@ -514,6 +637,7 @@
     let tgt = null, list = null, exIdx = -1;
     if (cd.type === 'unit') {
       if (!valid(st, a.c, a.d) || pieceAt(st, a.c, a.d) || depth(side, a.d) > 2) return '내 진영(뒤 3줄)의 빈 칸에만 배치할 수 있습니다';
+      if (cd.deploy === 'herald' && a.pid != null) { const al = pieceById(st, a.pid); if (!al || al.side !== side) return '즉시 행동할 아군 기물을 고르세요'; }
     } else {
       switch (cd.target) {
         case 'ownChess': tgt = pieceById(st, a.pid); if (!tgt || tgt.side !== side || tgt.king || tgt.race !== 'chess') return '아군 체스 기물을 고르세요'; if (!kingOf(st, side)) return '왕이 없습니다'; break;
@@ -533,6 +657,7 @@
           break;
         }
         case 'dir': if (!(a.dir >= 0 && a.dir < 6)) return '방향을 고르세요'; if (!kingOf(st, side)) return '왕이 없습니다'; break;
+        case 'anyCell': if (!inGrid(a.c, a.d) || st.removed[key(a.c, a.d)]) return '보드 위의 칸을 고르세요'; break;
       }
     }
     // ── 여기서부터 상태 변경 ──
@@ -542,7 +667,7 @@
     if (cd.mastery) pl.mastery[card.uid] = N;
     st.stats.played[side][card.id] = (st.stats.played[side][card.id] || 0) + 1;
     let exhaust = false;
-    if (cd.type === 'unit') createUnit(st, side, card.id, a.c, a.d, ev, N);
+    if (cd.type === 'unit') createUnit(st, side, card.id, a.c, a.d, ev, N, card.uid, a);
     else {
       log(st, `${sideName(st, side)} ${cd.name} 사용`);
       switch (card.id) {
@@ -587,10 +712,11 @@
             path.push({ c, d });
             const q = pieceAt(st, c, d);
             if (q && q.side !== side) {
-              const dealt = Math.min(dmg, Math.max(0, eff(st, q).hp));
-              dealDamage(st, q, dealt); dmg -= dealt;
-              ev.push({ k: 'atk', from: path[path.length - 2], to: { c, d }, tid: q.id, dmg: dealt, fx: 'wheel' });
-              log(st, `수레바퀴 → ${nameOf(st, q)} ${dealt} 피해`);
+              const r = redirect(st, q, false);
+              const dealt = Math.min(dmg, Math.max(0, eff(st, r).hp));
+              dealDamage(st, r, dealt, null); dmg -= dealt;
+              ev.push({ k: 'atk', from: path[path.length - 2], to: { c: r.c, d: r.d }, tid: r.id, dmg: dealt, fx: 'wheel' });
+              log(st, `수레바퀴 → ${nameOf(st, r)} ${dealt} 피해`);
             }
           }
           ev.push({ k: 'roll', path });
@@ -608,8 +734,7 @@
           break;
         }
         case 'bone': {
-          dealDamage(st, tgt, 3);
-          ev.push({ k: 'atk', to: { c: tgt.c, d: tgt.d }, tid: tgt.id, dmg: 3, fx: 'spell' });
+          hit(st, tgt, 3, null, ev, { fx: 'spell' });
           if (exIdx >= 0) {
             const exIdxNow = pl.hand.findIndex(x => x.uid === a.ex);
             const exCard = pl.hand.splice(exIdxNow, 1)[0];
@@ -620,7 +745,24 @@
           break;
         }
         case 'quake': {
-          for (const q of st.pieces) if (!q.king) { dealDamage(st, q, 1); ev.push({ k: 'atk', to: { c: q.c, d: q.d }, tid: q.id, dmg: 1, fx: 'spell' }); }
+          for (const q of st.pieces.slice()) if (!q.king) hit(st, q, 1, null, ev, { fx: 'spell' });
+          break;
+        }
+        case 'fireball': {
+          const r = N - 1, at = { c: a.c, d: a.d };
+          ev.push({ k: 'blast', at, r });
+          for (const q of st.pieces.slice()) if (q.side !== side && hexDist(q, at) <= r) hit(st, q, 1, null, ev, { fx: 'spell' });
+          log(st, `반경 ${r}칸 폭발 (N=${N})`);
+          break;
+        }
+        case 'whirl': {
+          const at = { c: a.c, d: a.d };
+          ev.push({ k: 'blast', at, r: 1, fx: 'whirl' });
+          for (const q of st.pieces.slice()) if (q.side !== side && hexDist(q, at) <= 1) hit(st, q, 2, null, ev, { fx: 'spell' });
+          break;
+        }
+        case 'sweep': {
+          for (const q of st.pieces.slice()) if (q.side !== side && q.token) hit(st, q, 2, null, ev, { fx: 'spell' });
           break;
         }
       }
@@ -702,6 +844,7 @@
 
   const ENGINE = {
     CARDS, HEROES, DEFAULT_CFG, DIR_NAMES, DIRV, ALL_CELLS, CENTER, MAXRING, TREES,
+    DECK_RULES: DATA.DECK_RULES, poolFor: DATA.poolFor, validateDeck: DATA.validateDeck,
     other, key, inGrid, valid, dirVec, hexDist, depth, ring, sectors,
     newGame, apply, check, preview, eff, inRange, enemiesInRange, reachable, attackablesFrom,
     targetsFor, unitCells, cardCost, pieceAt, pieceById, kingOf, nameOf, heroName, sideName, clone, linkCount, manualMoveRange,

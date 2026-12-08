@@ -47,23 +47,42 @@
   // abil 목록
   //  noAct: 이동·공격 안 함 / multi3: 사거리 안 적 셋까지 공격 / charge: 돌격
   //  mourn: 추모(아군 사망마다 공+1) / linkShare: 링크봇 / deathSkull: 유언 적 왕 뒤 꼬마 해골
-  //  deathBomb: 유언 반경 2 적 1 피해
+  //  deathBomb: 유언 반경 2 적 1 피해 / banner: 인접 체스 연결 보너스 2배 / guard: 인접한 왕 대신 공격받음
+  //  shield: 인접 아군 로봇 대신 피해 / cleave: 공격 시 인접 적 모두 / deathBoom: 유언 인접 모든 칸 2 피해
+  //  deathScrap: 유언 무작위 아군 로봇에 공·체 / deathRat: 유언 죽인 적 공-1 / tomb: 인접 아군 사망 시 꼬마 해골
+  //  jump: 기물을 뛰어넘어 이동 / deathTop: 유언 카드를 덱 맨 위로 / absorb: 처치한 적 공격력 흡수
+  //  revive: 턴 종료 시 이번 턴에 죽은 아군 하나를 꼬마 해골로
+  // 언데드 신규 카드는 해골 곡예사 버프 방침(체력 +1)을 따라 기획서 값보다 체력이 1 높다.
   const CARDS = {
     // ── 체스 ──
     pawn:   { name: '통통 폰', short: '폰', race: 'chess', type: 'unit', cost: 1, atk: 2, hp: 3, rng: 1, mv: 1, link: { hp: 1 }, text: '연결 보너스: 체력 +1' },
     archer: { name: '쏙쏙 궁수', short: '궁', race: 'chess', type: 'unit', cost: 1, atk: 1, hp: 2, rng: 3, mv: 1, link: { rng: 1 }, text: '연결 보너스: 사거리 +1' },
     knight: { name: '깡총 나이트', short: '나', race: 'chess', type: 'unit', cost: 1, atk: 3, hp: 2, rng: 1, mv: 2, link: { atk: 1 }, text: '연결 보너스: 공격력 +1' },
     wall:   { name: '단단 성벽', short: '벽', race: 'chess', type: 'unit', cost: 1, atk: 0, hp: 6, rng: 0, mv: 0, link: { hp: 1 }, abil: ['noAct'], text: '이동·공격하지 않는다. 연결 보너스: 체력 +1' },
-    queen:  { name: '퀸', short: '퀸', race: 'chess', type: 'unit', cost: 3, atk: 8, hp: 10, rng: 3, mv: 3, link: { atk: 1, hp: 1 }, hero: true, text: '체스 킹 전용. 연결 보너스: 공격력 +1, 체력 +1' },
-    castling: { name: '캐슬링', type: 'spell', cost: 1, target: 'ownChess', hero: true, text: '왕과 아군 체스 기물의 위치를 바꾼다' },
+    herald: { name: '슝슝 전령', short: '전', race: 'chess', type: 'unit', cost: 2, atk: 3, hp: 5, rng: 2, mv: 3, link: { mv: 1 }, deploy: 'herald', text: '선언: 아군 기물 하나가 턴 종료 행동을 즉시 한 번 한다. 연결 보너스: 이동 +1' },
+    bishop: { name: '삐딱 비숍', short: '비', race: 'chess', type: 'unit', cost: 2, atk: 4, hp: 6, rng: 3, mv: 2, link: { rng: 1 }, moveDirs: [1, 5], atkSectors: [1, 2, 4, 5], text: '2시·10시 방향으로만 이동하고, 사선 방향 적만 공격한다. 연결 보너스: 사거리 +1' },
+    rook:   { name: '직진 룩', short: '룩', race: 'chess', type: 'unit', cost: 2, atk: 5, hp: 7, rng: 1, mv: 3, link: { hp: 1 }, straight: true, text: '12시 방향 직선으로만 이동한다. 막히면 멈춘다. 연결 보너스: 체력 +1' },
+    banner: { name: '펄럭 기수', short: '기', race: 'chess', type: 'unit', cost: 2, atk: 2, hp: 6, rng: 1, mv: 1, abil: ['banner'], text: '인접한 체스 기물의 연결 보너스를 2배로 만든다' },
+    trumpeter: { name: '뿌뿌 나팔수', short: '팔', race: 'chess', type: 'unit', cost: 2, atk: 2, hp: 4, rng: 1, mv: 1, link: { hp: 1 }, deploy: 'pawnTok', text: '선언: 인접한 빈 칸에 통통 폰 1기(토큰)를 소환한다. 연결 보너스: 체력 +1' },
+    guard:  { name: '철통 근위병', short: '근', race: 'chess', type: 'unit', cost: 2, atk: 3, hp: 7, rng: 1, mv: 1, link: { hp: 1 }, abil: ['guard'], text: '왕과 인접해 있으면 왕을 노린 공격을 대신 받는다. 연결 보너스: 체력 +1' },
+    pawntok: { name: '통통 폰(토큰)', short: '폰', race: 'chess', type: 'unit', cost: 0, atk: 2, hp: 3, rng: 1, mv: 1, link: { hp: 1 }, token: true, nodeck: true, text: '뿌뿌 나팔수가 부른 토큰' },
+    queen:  { name: '퀸', short: '퀸', race: 'chess', type: 'unit', cost: 3, atk: 8, hp: 10, rng: 3, mv: 3, link: { atk: 1, hp: 1 }, hero: true, of: 'chessking', text: '체스 킹 전용. 연결 보너스: 공격력 +1, 체력 +1' },
+    castling: { name: '캐슬링', type: 'spell', cost: 1, target: 'ownChess', hero: true, of: 'chessking', text: '왕과 아군 체스 기물의 위치를 바꾼다' },
 
     // ── 로봇 ──
     linkbot:  { name: '링크봇', short: '링', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 3, rng: 1, mv: 1, abil: ['linkShare'], text: '이 로봇이 강화될 때마다 이번 게임의 모든 로봇이 같은 강화를 얻는다' },
     smashbot: { name: '와장창봇', short: '와', race: 'robot', type: 'unit', cost: 1, atk: 2, hp: 2, rng: 1, mv: 1, abil: ['multi3'], text: '공격할 때 사거리 안의 적을 셋까지 공격한다' },
     laserbot: { name: '레이저봇', short: '레', race: 'robot', type: 'unit', cost: 1, atk: 3, hp: 1, rng: 2, mv: 1, text: '능력 없음' },
     vroombot: { name: '부릉봇', short: '부', race: 'robot', type: 'unit', cost: 2, atk: 3, hp: 7, rng: 1, mv: 2, abil: ['charge'], text: '돌격: 이번 턴에 이동한 칸 수만큼 공격력 +1' },
-    masterup: { name: '숙련된 강화!', type: 'spell', cost: 'cfg', target: 'none', hero: true, mastery: true, text: '이후 강화할 때마다 무작위 스탯 하나가 추가로 N 오른다. 다시 쓰면 새 N으로 덮어쓴다' },
-    merge:    { name: '합체 프로토콜', type: 'spell', cost: 3, target: 'robots3', hero: true, text: '이어진 아군 로봇 셋을 하나로 합친다. 공·체는 셋의 합 × 1.5(올림), 사거리 3 고정, 이동은 가장 낮은 값' },
+    spanner:  { name: '스패너봇', short: '스', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 3, rng: 1, mv: 1, deploy: 'spanner', text: '선언: 인접한 로봇 하나의 무작위 스탯 +1' },
+    boombot:  { name: '쾅쾅봇', short: '쾅', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 2, rng: 1, mv: 2, abil: ['deathBoom'], text: '유언: 인접한 모든 칸에 2 피해(아군 포함)' },
+    magnet:   { name: '자석봇', short: '자', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 2, rng: 2, mv: 1, deploy: 'magnet', text: '선언: 사거리 안의 적 하나를 1칸 끌어온다' },
+    scrapbot: { name: '고철봇', short: '고', race: 'robot', type: 'unit', cost: 1, atk: 1, hp: 2, rng: 1, mv: 1, abil: ['deathScrap'], text: '유언: 무작위 아군 로봇 하나에 이 로봇의 공격력과 체력을 더해 준다' },
+    shieldbot: { name: '방패봇', short: '방', race: 'robot', type: 'unit', cost: 2, atk: 2, hp: 8, rng: 1, mv: 1, abil: ['shield'], text: '인접한 아군 로봇이 받는 피해를 대신 받는다' },
+    cannon:   { name: '대포봇', short: '대', race: 'robot', type: 'unit', cost: 2, atk: 5, hp: 5, rng: 3, mv: 0, text: '이동하지 않는다' },
+    spinbot:  { name: '빙글빙글봇', short: '빙', race: 'robot', type: 'unit', cost: 3, atk: 5, hp: 10, rng: 1, mv: 1, abil: ['cleave'], text: '공격할 때 인접한 적 모두에게 피해를 준다' },
+    masterup: { name: '숙련된 강화!', type: 'spell', cost: 'cfg', target: 'none', hero: true, of: 'engineer', mastery: true, text: '이후 강화할 때마다 무작위 스탯 하나가 추가로 N 오른다. 다시 쓰면 새 N으로 덮어쓴다' },
+    merge:    { name: '합체 프로토콜', type: 'spell', cost: 3, target: 'robots3', hero: true, of: 'engineer', text: '이어진 아군 로봇 셋을 하나로 합친다. 공·체는 셋의 합 × 1.5(올림), 사거리 3 고정, 이동은 가장 낮은 값' },
     mergebot: { name: '합체봇', short: '합', race: 'robot', type: 'unit', cost: 0, atk: 0, hp: 0, rng: 3, mv: 1, token: true, nodeck: true, text: '합체 프로토콜로 만들어진 로봇' },
 
     // ── 언데드 ──
@@ -73,13 +92,23 @@
     bomb:     { name: '폭폭 해골폭탄', short: '폭', race: 'undead', type: 'unit', cost: 1, atk: 1, hp: 3, rng: 1, mv: 1, abil: ['deathBomb'], text: '유언: 반경 2칸 안의 적 모두에게 1 피해' },
     minisk:   { name: '꼬마 해골', short: '꼬', race: 'undead', type: 'unit', cost: 0, atk: 1, hp: 1, rng: 1, mv: 1, token: true, nodeck: true, text: '토큰. 덱에 들어가지 않는다' },
     giant:    { name: '왕뼈 거인', short: '거', race: 'undead', type: 'unit', cost: 2, atk: 3, hp: 6, rng: 1, mv: 1, abil: ['giant'], text: '이번 게임에서 죽은 꼬마 해골 하나당 공격력 +1, 체력 +1' },
-    harvest:  { name: '영혼 수확', type: 'spell', cost: 1, target: 'ownNonKing', hero: true, text: '아군 기물 하나를 파괴하고 왕의 공격력·체력·사거리 +1, 카드 1장을 뽑는다' },
-    wheel:    { name: '해골 수레바퀴', type: 'spell', cost: 2, target: 'dir', hero: true, text: '죽은 아군 언데드 수만큼의 피해로 왕에게서 일직선으로 굴린다. 적에게 닿을 때마다 준 피해만큼 줄어든다' },
+    bonearcher: { name: '덜그럭 궁수', short: '활', race: 'undead', type: 'unit', cost: 1, atk: 1, hp: 2, rng: 2, mv: 1, abil: ['deathSkull'], text: '유언: 적 왕 한 칸 뒤에 꼬마 해골을 소환한다' },
+    tomb:     { name: '으스스 무덤', short: '묘', race: 'undead', type: 'unit', cost: 1, atk: 0, hp: 4, rng: 0, mv: 0, abil: ['noAct', 'tomb'], text: '이동·공격하지 않는다. 인접한 아군이 죽을 때마다 옆에 꼬마 해골을 소환한다' },
+    rat:      { name: '콜록 쥐', short: '쥐', race: 'undead', type: 'unit', cost: 1, atk: 2, hp: 3, rng: 1, mv: 2, abil: ['deathRat'], text: '유언: 자신을 죽인 적 기물의 공격력 -1' },
+    digger:   { name: '삽질 묘지기', short: '삽', race: 'undead', type: 'unit', cost: 2, atk: 2, hp: 9, rng: 1, mv: 1, deploy: 'digger', text: '선언: 이번 게임에서 죽은 아군 수만큼 공격력 +1' },
+    ghost:    { name: '스르륵 유령', short: '령', race: 'undead', type: 'unit', cost: 2, atk: 6, hp: 4, rng: 1, mv: 2, abil: ['jump', 'deathTop'], text: '기물을 뛰어넘어 이동한다. 유언: 이 카드를 덱 맨 위로 돌려놓는다' },
+    vampire:  { name: '쪽쪽 뱀파이어', short: '뱀', race: 'undead', type: 'unit', cost: 2, atk: 4, hp: 7, rng: 1, mv: 2, abil: ['absorb'], text: '흡수: 적을 처치하면 그 기물의 공격력을 얻는다' },
+    bonemage: { name: '뼈다귀 마법사', short: '마', race: 'undead', type: 'unit', cost: 2, atk: 2, hp: 6, rng: 2, mv: 1, abil: ['revive'], text: '턴 종료 시 이번 턴에 죽은 아군 하나를 그 자리에 꼬마 해골로 되살린다' },
+    harvest:  { name: '영혼 수확', type: 'spell', cost: 1, target: 'ownNonKing', hero: true, of: 'acrobat', text: '아군 기물 하나를 파괴하고 왕의 공격력·체력·사거리 +1, 카드 1장을 뽑는다' },
+    wheel:    { name: '해골 수레바퀴', type: 'spell', cost: 2, target: 'dir', hero: true, of: 'acrobat', text: '죽은 아군 언데드 수만큼의 피해로 왕에게서 일직선으로 굴린다. 적에게 닿을 때마다 준 피해만큼 줄어든다' },
 
     // ── 범용 주문 ──
     gust:  { name: '휘잉 돌풍!', type: 'spell', cost: 1, target: 'enemyUnitDir', text: '적 기물(왕 제외)을 원하는 방향으로 3칸 민다. 막히면 멈춘다' },
     bone:  { name: '살 주고 뼈 치기!', type: 'spell', cost: 1, target: 'anyPieceExhaust', text: '기물 하나에 3 피해. 이 카드와 내 손패 한 장을 소멸시킨다' },
     quake: { name: '와르르 지진!', type: 'spell', cost: 2, target: 'none', text: '왕을 제외한 모든 기물(아군 포함)에게 1 피해' },
+    fireball: { name: '숙련된 파이어볼!', type: 'spell', cost: 2, target: 'anyCell', mastery: true, text: '고른 칸 중심 반경 N-1칸(N=1이면 1칸, 2면 7칸)의 모든 적에게 1 피해' },
+    whirl: { name: '빙글 회오리!', type: 'spell', cost: 2, target: 'anyCell', text: '고른 칸과 인접한 6칸의 적에게 2 피해' },
+    sweep: { name: '싹쓸이 청소!', type: 'spell', cost: 2, target: 'none', text: '적 토큰 모두에게 2 피해' },
 
     // 왕(영웅 기물)
     king: { name: '왕', short: '왕', type: 'unit', cost: 0, atk: 1, hp: 20, rng: 1, mv: 0, nodeck: true, text: '체력이 0이 되면 패배. \'행동\'으로만 1칸 이동' },
@@ -90,21 +119,47 @@
       name: '체스 킹', race: 'chess', color: '#3b6fd8',
       kingLink: { atk: 2, hp: 1 },
       desc: '이어진 체스 기물 하나당 왕이 공격력 +2, 체력 +1. 퀸과 캐슬링을 쓴다.',
-      deck: ['queen', 'castling', 'pawn', 'pawn', 'archer', 'archer', 'knight', 'knight', 'wall', 'gust', 'bone', 'quake'],
+      deck: ['queen', 'queen', 'castling', 'knight', 'bishop', 'bishop', 'rook', 'trumpeter', 'trumpeter', 'guard', 'fireball', 'quake'],
     },
     engineer: {
       name: '기술자', race: 'robot', color: '#d8902b',
       desc: '강화와 합체. 링크봇 + 숙련된 강화!로 로봇 전체를 키운다.',
-      deck: ['masterup', 'merge', 'linkbot', 'linkbot', 'smashbot', 'smashbot', 'laserbot', 'laserbot', 'vroombot', 'vroombot', 'gust', 'bone'],
+      deck: ['merge', 'laserbot', 'laserbot', 'scrapbot', 'spanner', 'spanner', 'vroombot', 'vroombot', 'spinbot', 'bone', 'quake', 'sweep'],
     },
     acrobat: {
       name: '해골 곡예사', race: 'undead', color: '#8a52c9',
       desc: '아군의 죽음을 힘으로 바꾼다. 영혼 수확과 해골 수레바퀴를 쓴다.',
-      deck: ['harvest', 'wheel', 'skeleton', 'skeleton', 'summoner', 'summoner', 'ghoul', 'ghoul', 'giant', 'bomb', 'gust', 'quake'],
+      deck: ['harvest', 'skeleton', 'skeleton', 'summoner', 'summoner', 'bonearcher', 'rat', 'ghost', 'giant', 'giant', 'vampire', 'quake'],
     },
   };
 
-  const DATA = { DEFAULT_CFG, CFG_LABELS, CARDS, HEROES };
+  // 덱 규칙: 12장, 주문은 같은 카드 1장, 기물은 같은 카드 2장까지
+  const DECK_RULES = { size: 12, spellMax: 1, unitMax: 2, heroMax: 2 }; // heroMax: 영웅 전용 카드 한 종류의 최대 장수
+  // 영웅의 카드 풀: 같은 종족 기물 + 그 영웅 전용 카드 + 범용 주문
+  function poolFor(heroId) {
+    const h = HEROES[heroId];
+    return Object.keys(CARDS).filter(id => {
+      const c = CARDS[id];
+      if (c.nodeck) return false;
+      if (c.hero) return c.of === heroId;
+      return c.type === 'spell' || c.race === h.race;
+    });
+  }
+  function validateDeck(heroId, list) {
+    if (!HEROES[heroId]) return '알 수 없는 영웅';
+    if (!Array.isArray(list)) return '덱이 없습니다';
+    if (list.length !== DECK_RULES.size) return `덱은 ${DECK_RULES.size}장이어야 합니다 (지금 ${list.length}장)`;
+    const pool = new Set(poolFor(heroId)), cnt = {};
+    for (const id of list) {
+      if (!pool.has(id)) return `${CARDS[id] ? CARDS[id].name : id}은(는) 이 영웅이 쓸 수 없습니다`;
+      cnt[id] = (cnt[id] || 0) + 1;
+      const max = Math.min(CARDS[id].type === 'spell' ? DECK_RULES.spellMax : DECK_RULES.unitMax, CARDS[id].hero ? DECK_RULES.heroMax : 9);
+      if (cnt[id] > max) return `${CARDS[id].name}은(는) ${max}장까지 넣을 수 있습니다`;
+    }
+    return null;
+  }
+
+  const DATA = { DEFAULT_CFG, CFG_LABELS, CARDS, HEROES, DECK_RULES, poolFor, validateDeck };
   if (typeof module !== 'undefined' && module.exports) module.exports = DATA;
   else root.CCDATA = DATA;
 })(typeof window !== 'undefined' ? window : globalThis);

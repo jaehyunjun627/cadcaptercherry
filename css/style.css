@@ -151,3 +151,21 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 }
 @media(max-width:600px){table{font-size:13px}}
 @media(prefers-reduced-motion:reduce){.card{transition:none}.timer .t i{transition:none}}
+/* 연출 레이어 (공격·사망) */
+#fxlayer{position:absolute;pointer-events:none;z-index:20;overflow:visible}
+#fxlayer text{font-family:"Do Hyeon",sans-serif;text-anchor:middle;dominant-baseline:central;paint-order:stroke;font-weight:700}
+/* 덱 편집 */
+.deckline{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
+.deckmodal{max-width:760px}
+.deckmodal h3{margin:14px 0 6px;font-size:18px}
+.decktabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.deckstat{padding:8px 12px;border-radius:10px;margin:8px 0;border:1px solid var(--line)}
+.deckstat.ok{background:#1f3a2a}.deckstat.bad{background:#4a2026}
+.drow{display:grid;grid-template-columns:34px 1fr auto;gap:10px;align-items:center;padding:8px;border-radius:10px;border:1px solid transparent}
+.drow.in{border-color:var(--line);background:#ffffff0d}
+.drow .cost{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:#f2c14e;color:#2a1d10;font-weight:700}
+.drow .dtx{font-size:13px;opacity:.8;margin-top:2px}
+.drow .rec{font-size:12px;background:#57c78533;color:#9fe3b8;border-radius:6px;padding:1px 6px}
+.dctl{display:flex;gap:6px;align-items:center}
+.dctl b{min-width:30px;text-align:center}
+.dctl .btn{min-width:36px}

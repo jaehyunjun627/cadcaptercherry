@@ -24,7 +24,12 @@
     deadline: 0, timerKey: '', curtainFor: null, lastActive: null, botTimer: null, botCount: 0,
     net: { status: '', code: '', guestHero: null, hostHero: null, err: '' },
     meta: null, logged: false, survey: null, joinCode: '',
+    decks: LS.get('cc.decks', {}), deckHero: null,
   };
+  // 저장한 덱이 규칙에 맞으면 그 덱, 아니면 추천 덱
+  function deckOf(h) { const d = S.decks[h]; return Array.isArray(d) && !CC.validateDeck(h, d) ? d.slice() : HEROES[h].deck.slice(); }
+  function deckIsCustom(h) { const d = S.decks[h]; return Array.isArray(d) && !CC.validateDeck(h, d) && d.slice().sort().join() !== HEROES[h].deck.slice().sort().join(); }
+  function newLocalGame(heroA, heroB, deckB) { return CC.newGame({ heroA, heroB, cfg: S.cfg, decks: { A: deckOf(heroA), B: deckB || deckOf(heroB) } }); }
 
   // ── 공통 ──
   function toast(t) {
@@ -45,7 +50,7 @@
   // ── 진행 ──
   function startGame(mode) {
     S.mode = mode;
-    S.st = CC.newGame({ heroA: S.heroA, heroB: S.heroB, cfg: S.cfg });
+    S.st = newLocalGame(S.heroA, S.heroB);
     S.meta = { id: S.st.seed + '-' + Date.now(), started: Date.now() };
     S.screen = 'game'; S.sel = null; clearPending(); S.msg = ''; S.modal = null; S.logged = false;
     S.lastActive = null; S.timerKey = ''; S.curtainFor = null; S.botCount = 0;
@@ -93,7 +98,7 @@
       const r = CC.apply(s, 'B', a);
       if (!r.ok) CC.apply(s, 'B', s.phase === 'place' ? { t: 'placeDone' } : s.phase === 'mulligan' ? { t: 'mulligan', idxs: [] } : { t: 'end' });
       afterChange();
-    }, st.phase === 'play' ? 700 : 400);
+    }, st.phase === 'play' ? Math.max(700, FX.until - Date.now() + 150) : 400);
   }
   setInterval(() => {
     if (S.screen !== 'game' || !S.st) return;
@@ -125,14 +130,16 @@
         info === 'network' || info === 'server-error' ? '중계 서버에 연결하지 못했습니다. 잠시 뒤 다시 시도하세요.' : '연결 오류 (' + (info || '알 수 없음') + ')';
       toast(S.net.err);
     }
-    if (s === 'connected' && NET.role === 'guest') NET.send({ t: 'hello', hero: S.heroA });
+    if (s === 'connected' && NET.role === 'guest') sendHello();
     if (s === 'closed') toast('상대와 연결이 끊겼습니다');
     render();
   };
+  function sendHello() { NET.send({ t: 'hello', hero: S.heroA, deck: deckOf(S.heroA) }); }
   NET.onMsg = m => {
     if (NET.role === 'host') {
       if (m.t === 'hello' && HEROES[m.hero]) {
         S.net.guestHero = m.hero;
+        S.net.guestDeck = !CC.validateDeck(m.hero, m.deck) ? m.deck.slice() : null; // 규칙에 안 맞으면 추천 덱
         if (S.st && S.mode === 'host') broadcast();
         else NET.send({ t: 'lobby', hostHero: S.heroA });
         render();
@@ -220,7 +227,7 @@
     const e = CC.eff(st, p), [x, y] = P(p.c, p.d);
     const r = p.king ? 0.72 : p.token ? 0.5 : 0.62;
     const label = p.king ? '왕' : CARDS[p.card].short;
-    let s = `<g class="pc">`;
+    let s = `<g class="pc" data-pid="${p.id}">`;
     s += `<circle cx="${x}" cy="${(y + 0.07).toFixed(2)}" r="${r}" fill="#0004"/>`;
     s += `<circle cx="${x}" cy="${y}" r="${r}" fill="${COL[p.side]}" stroke="${p.king ? '#f2c14e' : '#fff'}" stroke-width="${p.king ? 0.13 : 0.07}"/>`;
     s += `<circle cx="${x}" cy="${(y - r * 0.35).toFixed(2)}" r="${(r * 0.55).toFixed(2)}" fill="#fff" opacity="0.13"/>`;
@@ -291,6 +298,10 @@
     return s + '</svg>';
   }
 
+  // 슝슝 전령이 즉시 행동시킬 수 있는 아군
+  const heraldCands = (st, side) => st.pieces.filter(p => p.side === side && !p.king && !p.abil.includes('noAct')).map(p => p.id);
+  // 칸 지정 주문의 반경
+  function spellRadius(st, side, pd) { return pd.cardId === 'whirl' ? 1 : pd.cardId === 'fireball' ? (st.players[side].mastery[pd.uid] || 0) : 0; }
   // ── 하이라이트 계산 ──
   function highlights() {
     const st = S.st, hl = { cells: new Set(), atk: new Set(), cand: new Set(), chosen: new Set(), range: null, sel: S.sel, dest: null };
@@ -301,8 +312,17 @@
       if (pd.k === 'place') add(CC.unitCells(st, side, true));
       else if (pd.k === 'play') {
         const info = pd.info;
-        if (info.kind === 'cell') add(info.cells);
-        else if (['piece', 'pieceDir', 'pieceEx', 'multi'].includes(info.kind)) {
+        if (info.kind === 'cell') {
+          if (info.ally && pd.at) { hl.dest = pd.at; heraldCands(st, side).forEach(id => hl.cand.add(id)); }
+          else add(info.cells);
+        } else if (info.kind === 'anyCell') {
+          add(CC.ALL_CELLS.filter(x => !st.removed[CC.key(x.c, x.d)] && !(st.trees && st.trees[CC.key(x.c, x.d)])));
+          if (pd.at) {
+            const r = spellRadius(st, side, pd);
+            hl.dest = pd.at;
+            hl.range = new Set(CC.ALL_CELLS.filter(x => CC.hexDist(x, pd.at) <= r).map(x => CC.key(x.c, x.d)));
+          }
+        } else if (['piece', 'pieceDir', 'pieceEx', 'multi'].includes(info.kind)) {
           if (pd.pid == null) info.pids.forEach(id => hl.cand.add(id));
           if (pd.pid != null) hl.chosen.add(pd.pid);
           (pd.pids || []).forEach(id => hl.chosen.add(id));
@@ -336,13 +356,196 @@
     else if (S.screen === 'stats') renderStats();
     else renderGame();
     renderOverlay();
+    if (S.screen === 'game') playFx(S.st); else if (FX.layer) FX.layer.innerHTML = '';
+  }
+
+  // ── 연출: 공격·사망 (아이콘을 넣기 전 임시 연출) ──
+  // 상태가 바뀔 때(st.seq) 직전 이벤트를 차례로 재생한다. 보드를 다시 그려도 지워지지 않도록
+  // 보드 위에 겹친 별도 SVG(#fxlayer)에 그린다. 피해가 클수록 크고 세게.
+  const RM = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const NS = 'http://www.w3.org/2000/svg';
+  const FX = { seq: null, gid: null, until: 0, layer: null };
+  const FXCOL = { spell: '#b98cff', bomb: '#ff9a3c', wheel: '#f4ead2', sudden: '#ff3d6e' };
+  function svgEl(tag, attrs, parent) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function anim(e, kf, opt) {
+    if (!e.animate) return null;
+    return e.animate(kf, Object.assign({ fill: 'forwards', easing: 'cubic-bezier(.2,.8,.25,1)' }, opt));
+  }
+  const later = (ms, fn) => setTimeout(fn, ms);
+  const drop = (e, ms) => later(ms, () => e.remove());
+  function fxLayer() {
+    const bd = document.getElementById('board'); if (!bd) return null;
+    let L = FX.layer;
+    if (!L || !L.isConnected) {
+      L = svgEl('svg', { id: 'fxlayer', 'aria-hidden': 'true' });
+      document.body.appendChild(L); FX.layer = L;
+    }
+    L.setAttribute('viewBox', bd.getAttribute('viewBox'));
+    const r = bd.getBoundingClientRect();
+    Object.assign(L.style, { left: (r.left + scrollX) + 'px', top: (r.top + scrollY) + 'px', width: r.width + 'px', height: r.height + 'px' });
+    return L;
+  }
+  function playFx(st) {
+    if (!st) return;
+    const gid = S.meta && S.meta.id;
+    if (FX.gid !== gid) { FX.gid = gid; FX.seq = null; }
+    if (FX.seq === st.seq || (S.mode === 'hot' && S.curtainFor)) return; // 가림막 뒤에서는 아껴 뒀다가 재생
+    FX.seq = st.seq;
+    const evs = (st.lastEvents || []).filter(e => ((e.k === 'atk' || e.k === 'sudden') && e.dmg > 0) || e.k === 'die' || e.k === 'blast');
+    if (!evs.length) return;
+    const L = fxLayer(); if (!L) return;
+    const P = projector(viewSide());
+    const gap = Math.max(80, Math.min(260, 2600 / evs.length));
+    // 죽은 기물은 이미 보드에서 빠졌다: 죽는 순간까지 유령 사본을 세워 둔다
+    const ghosts = {};
+    for (const e of evs) if (e.k === 'die') ghosts[e.pid] = ghostPiece(L, P, e);
+    let t = 40;
+    for (const e of evs) {
+      const at = t;
+      if (e.k === 'atk' || e.k === 'sudden') {
+        const dmg = e.dmg, travel = e.from && !RM ? Math.min(220, 90 + 30 * CC.hexDist(e.from, e.to)) : 0;
+        later(at, () => hitFx(L, P, e, travel, ghosts[e.tid]));
+        t += gap + travel + Math.min(dmg, 10) * 14; // 큰 타격일수록 잠깐 더 멈춘다(히트스톱)
+      } else if (e.k === 'blast') {
+        later(at, () => blastFx(L, P, e)); t += gap * 0.6;
+      } else if (e.k === 'die') {
+        later(at, () => deathFx(L, P, e, ghosts[e.pid])); t += gap * 0.7;
+      }
+    }
+    FX.until = Date.now() + t + 450;
+  }
+  function ghostPiece(L, P, e) {
+    const [x, y] = P(e.at.c, e.at.d), r = e.king ? 0.72 : e.token ? 0.5 : 0.62;
+    const g = svgEl('g', { class: 'ghost' }, L);
+    g.style.transformOrigin = `${x}px ${y}px`;
+    svgEl('circle', { cx: x, cy: y, r, fill: COL[e.side], stroke: e.king ? '#f2c14e' : '#fff', 'stroke-width': e.king ? 0.13 : 0.07 }, g);
+    const tx = svgEl('text', { x, y: y - 0.06, 'font-size': e.token ? 0.42 : 0.56, fill: '#fff' }, g);
+    tx.textContent = e.king ? '왕' : (CARDS[e.card] ? CARDS[e.card].short : '?');
+    return g;
+  }
+  function shake(dmg) {
+    const w = document.getElementById('bwrap'); if (!w || RM) return;
+    const a = Math.min(1.5 + dmg * 1.5, 16), n = 6, kf = [];
+    for (let i = 0; i < n; i++) { const f = a * (1 - i / n); kf.push({ transform: `translate(${((i % 2 ? -1 : 1) * f * (0.6 + Math.random() * 0.4)).toFixed(1)}px,${((Math.random() - 0.5) * f).toFixed(1)}px)` }); }
+    kf.push({ transform: 'none' });
+    anim(w, kf, { duration: Math.min(140 + dmg * 28, 460), easing: 'linear', fill: 'none' });
+  }
+  function hitFx(L, P, e, travel, ghost) {
+    const dmg = e.dmg, to = e.to || e.at, [tx, ty] = P(to.c, to.d);
+    const col = FXCOL[e.k === 'sudden' ? 'sudden' : e.fx] || '#ffd23f';
+    if (e.from && travel) {
+      const [fx, fy] = P(e.from.c, e.from.d);
+      const ln = svgEl('line', { x1: fx, y1: fy, x2: tx, y2: ty, stroke: col, 'stroke-width': Math.min(0.06 + dmg * 0.025, 0.32), 'stroke-linecap': 'round', opacity: 0.85, pathLength: 1, 'stroke-dasharray': '0.35 1' }, L);
+      anim(ln, [{ strokeDashoffset: 0.35 }, { strokeDashoffset: -1 }], { duration: travel + 80, easing: 'ease-in' });
+      drop(ln, travel + 100);
+      const ball = svgEl('circle', { cx: 0, cy: 0, r: Math.min(0.1 + dmg * 0.025, 0.34), fill: '#fff', stroke: col, 'stroke-width': 0.06 }, L);
+      anim(ball, [{ transform: `translate(${fx}px,${fy}px)` }, { transform: `translate(${tx}px,${ty}px)` }], { duration: travel, easing: 'ease-in' });
+      drop(ball, travel);
+    }
+    later(travel, () => impact(L, P, tx, ty, dmg, col, e, ghost));
+  }
+  function impact(L, P, x, y, dmg, col, e, ghost) {
+    const big = dmg >= 5, huge = dmg >= 8;
+    // 맞은 기물: 뒤로 밀렸다 돌아오며 번쩍
+    const tgt = ghost || document.querySelector(`#board .pc[data-pid="${e.tid}"]`);
+    if (tgt && !RM) {
+      let ux = 0, uy = -1;
+      if (e.from) { const [fx, fy] = P(e.from.c, e.from.d); const L0 = Math.hypot(x - fx, y - fy) || 1; ux = (x - fx) / L0; uy = (y - fy) / L0; }
+      const k = Math.min(0.08 + dmg * 0.04, 0.5);
+      tgt.style.transformOrigin = `${x}px ${y}px`;
+      anim(tgt, [{ transform: 'none', opacity: 1 }, { transform: `translate(${ux * k}px,${uy * k}px) scale(${1 + Math.min(dmg, 10) * 0.02})`, opacity: 0.35, offset: 0.25 }, { transform: 'none', opacity: 1 }], { duration: 220 + Math.min(dmg, 10) * 20, fill: 'none' });
+    }
+    if (!RM) {
+      // 충격 고리
+      const R = 0.55 + Math.min(dmg, 12) * 0.13;
+      const ring = svgEl('circle', { cx: x, cy: y, r: R, fill: 'none', stroke: col, 'stroke-width': big ? 0.12 : 0.07 }, L);
+      ring.style.transformOrigin = `${x}px ${y}px`;
+      anim(ring, [{ transform: 'scale(.35)', opacity: 1 }, { transform: 'scale(1)', opacity: 0 }], { duration: 320 + dmg * 18 });
+      drop(ring, 420 + dmg * 18);
+      // 별 모양 섬광 (3 이상)
+      if (dmg >= 3) {
+        const n = 8, r1 = 0.35 + dmg * 0.06, r2 = r1 * 0.45, pts = [];
+        for (let i = 0; i < n * 2; i++) { const a = Math.PI * i / n + Math.random() * 0.2, rr = i % 2 ? r2 : r1; pts.push((x + Math.cos(a) * rr).toFixed(2) + ',' + (y + Math.sin(a) * rr).toFixed(2)); }
+        const star = svgEl('polygon', { points: pts.join(' '), fill: huge ? '#fff' : '#ffe9a8', stroke: col, 'stroke-width': 0.05 }, L);
+        star.style.transformOrigin = `${x}px ${y}px`;
+        anim(star, [{ transform: 'scale(.2) rotate(0deg)', opacity: 1 }, { transform: `scale(1.15) rotate(${20 + dmg * 3}deg)`, opacity: 0.95, offset: 0.35 }, { transform: 'scale(1.3) rotate(40deg)', opacity: 0 }], { duration: 260 + dmg * 22 });
+        drop(star, 300 + dmg * 22);
+      }
+      // 파편
+      const cnt = Math.min(4 + dmg * 2, 26);
+      for (let i = 0; i < cnt; i++) {
+        const a = Math.random() * Math.PI * 2, dist = (0.45 + Math.random() * 0.5) * (0.7 + Math.min(dmg, 12) * 0.14);
+        const sp = svgEl('circle', { cx: x, cy: y, r: (0.04 + Math.random() * 0.05) * (big ? 1.5 : 1), fill: i % 3 ? col : '#fff' }, L);
+        anim(sp, [{ transform: 'translate(0,0)', opacity: 1 }, { transform: `translate(${Math.cos(a) * dist}px,${Math.sin(a) * dist + 0.25}px)`, opacity: 0 }], { duration: 380 + Math.random() * 260 + dmg * 10, easing: 'cubic-bezier(.1,.7,.3,1)' });
+        drop(sp, 700 + dmg * 10);
+      }
+      // 큰 타격: 화면 번쩍 + 흔들림
+      if (big) {
+        const vb = L.viewBox.baseVal;
+        const fl = svgEl('rect', { x: vb.x, y: vb.y, width: vb.width, height: vb.height, fill: huge ? '#fff' : '#ffe2c4' }, L);
+        anim(fl, [{ opacity: Math.min(0.15 + dmg * 0.035, 0.5) }, { opacity: 0 }], { duration: 160 + dmg * 12, easing: 'ease-out' });
+        drop(fl, 200 + dmg * 12);
+      }
+      shake(dmg);
+    }
+    // 피해 숫자: 클수록 크고 붉게, 튀어나왔다가 떠오른다
+    const fs = Math.min(0.42 + dmg * 0.1, 1.5);
+    const fill = dmg >= 6 ? '#ff3b2f' : dmg >= 3 ? '#ffc93c' : '#ffffff';
+    const g = svgEl('g', { class: 'dmgnum' }, L);
+    g.style.transformOrigin = `${x}px ${y - 0.7}px`;
+    const tx = svgEl('text', { x, y: y - 0.7, 'font-size': fs, fill, stroke: '#2a1020', 'stroke-width': 0.06 + fs * 0.08 }, g);
+    tx.textContent = '-' + dmg;
+    if (dmg >= 6) { const lb = svgEl('text', { x, y: y - 0.7 - fs * 0.85, 'font-size': 0.36, fill: '#fff', stroke: '#2a1020', 'stroke-width': 0.08 }, g); lb.textContent = dmg >= 10 ? '치명타!!' : '강타!'; }
+    const pop = RM ? 1 : 1.25 + Math.min(dmg, 10) * 0.07;
+    anim(g, [{ transform: `scale(${pop * 0.6})`, opacity: 0 }, { transform: `scale(${pop})`, opacity: 1, offset: 0.12 }, { transform: 'scale(1) translate(0,-0.1px)', opacity: 1, offset: 0.35 }, { transform: 'scale(1) translate(0,-0.8px)', opacity: 0 }], { duration: 900 + Math.min(dmg, 10) * 40, easing: 'ease-out' });
+    drop(g, 1000 + Math.min(dmg, 10) * 40);
+  }
+  function blastFx(L, P, e) {
+    if (RM) return;
+    const [x, y] = P(e.at.c, e.at.d), R = (e.r + 0.5) * 1.6;
+    const c = svgEl('circle', { cx: x, cy: y, r: R, fill: e.fx === 'whirl' ? '#8fd3ff' : '#ff8a3d', opacity: 0 }, L);
+    c.style.transformOrigin = `${x}px ${y}px`;
+    anim(c, [{ transform: 'scale(.1)' + (e.fx === 'whirl' ? ' rotate(0deg)' : ''), opacity: 0.55 }, { transform: 'scale(1)' + (e.fx === 'whirl' ? ' rotate(200deg)' : ''), opacity: 0 }], { duration: 420 });
+    drop(c, 460);
+  }
+  function deathFx(L, P, e, g) {
+    const [x, y] = P(e.at.c, e.at.d), col = COL[e.side], heavy = e.king ? 2 : 1;
+    if (g) {
+      if (RM) { anim(g, [{ opacity: 1 }, { opacity: 0 }], { duration: 300 }); drop(g, 320); }
+      else {
+        anim(g, [{ transform: 'scale(1) rotate(0deg)', opacity: 1 }, { transform: 'scale(1.25) rotate(-8deg)', opacity: 1, offset: 0.25 }, { transform: 'scale(.15) rotate(30deg)', opacity: 0 }], { duration: 420 * heavy, easing: 'ease-in' });
+        drop(g, 440 * heavy);
+      }
+    }
+    if (RM) return;
+    // 조각이 흩어지고 연기 고리가 퍼진다
+    const n = 7 * heavy;
+    for (let i = 0; i < n; i++) {
+      const a = (Math.PI * 2 * i) / n + Math.random() * 0.5, d = (0.8 + Math.random() * 0.7) * heavy;
+      const s = 0.12 + Math.random() * 0.12;
+      const sh = svgEl('polygon', { points: `${x},${y - s} ${x + s},${y + s * 0.7} ${x - s},${y + s * 0.6}`, fill: i % 2 ? col : '#fff', stroke: '#2a1d10', 'stroke-width': 0.02 }, L);
+      sh.style.transformOrigin = `${x}px ${y}px`;
+      anim(sh, [{ transform: 'translate(0,0) rotate(0deg)', opacity: 1 }, { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d + 0.5}px) rotate(${(Math.random() - 0.5) * 540}deg)`, opacity: 0 }], { duration: 600 + Math.random() * 300, easing: 'cubic-bezier(.15,.7,.35,1)', delay: 120 });
+      drop(sh, 1050);
+    }
+    const smoke = svgEl('circle', { cx: x, cy: y, r: 0.7 * heavy, fill: '#d9cfe0', opacity: 0 }, L);
+    smoke.style.transformOrigin = `${x}px ${y}px`;
+    anim(smoke, [{ transform: 'scale(.3)', opacity: 0.5 }, { transform: 'scale(1.5)', opacity: 0 }], { duration: 600, delay: 140, easing: 'ease-out' });
+    drop(smoke, 800);
+    if (e.king) shake(9);
   }
 
   function heroPicker(which, title, sub) {
     const cur = which === 'A' ? S.heroA : S.heroB;
     return `<div class="pickrow"><h2>${title}</h2><div class="sub">${sub}</div><div class="heroes">` +
       Object.entries(HEROES).map(([id, h]) => `<button class="herocard" data-act="hero" data-w="${which}" data-h="${id}" aria-pressed="${cur === id}">
-        <b><span class="dot" style="background:${h.color}"></span> ${esc(h.name)}</b><span>${esc(h.desc)}</span></button>`).join('') + `</div></div>`;
+        <b><span class="dot" style="background:${h.color}"></span> ${esc(h.name)}</b><span>${esc(h.desc)}</span></button>`).join('') +
+      `</div><div class="deckline"><button class="btn sm" data-act="deckedit" data-h="${cur}">덱 편집</button><span class="sub">${esc(HEROES[cur].name)} · ${deckIsCustom(cur) ? '내 덱' : '추천 덱'} ${CC.DECK_RULES.size}장</span></div></div>`;
   }
   let lobbyArt = null;
   function makeLobbyArt() {
@@ -467,7 +670,9 @@
     if (st.phase === 'mulligan') return '바꿀 카드를 눌러 고른 뒤 확정하세요. 한 번만 바꿀 수 있습니다.';
     if (pd && pd.k === 'play') {
       const k = pd.info.kind, nm = CARDS[pd.cardId].name;
+      if (k === 'cell' && pd.info.ally) return pd.at ? `${nm}: 즉시 행동할 아군 기물(초록 테두리)을 고르거나 건너뛰세요.` : `${nm}: 초록 칸에 놓은 뒤, 즉시 행동할 아군을 고릅니다.`;
       if (k === 'cell') return `${nm}: 초록 칸(내 진영 뒤 3줄)에 놓으세요.`;
+      if (k === 'anyCell') return pd.at ? `${nm}: 빨간 범위의 적이 피해를 받습니다. 같은 칸을 한 번 더 누르거나 '여기에 사용'을 누르세요.` : `${nm}: 중심 칸을 고르세요 (반경 ${spellRadius(st, actingSide(), pd)}칸).`;
       if (k === 'none') return `${nm}: 대상이 없는 카드입니다. 사용하기를 누르세요.`;
       if (k === 'dir') return `${nm}: 왕 주변 화살표로 방향을 고르세요.`;
       if (k === 'multi') return `${nm}: 서로 이어진 아군 로봇 셋을 차례로 누르세요 (${(pd.pids || []).length}/3).`;
@@ -509,7 +714,12 @@
       const pips = Array.from({ length: Math.max(pl.ap, st.cfg.apCap) }, (_, i) => `<i class="${i < pl.ap ? 'f' : ''}"></i>`).slice(0, Math.max(pl.ap, 3)).join('');
       const can = canAct();
       const inv = can && pl.ap > 0 ? Array.from({ length: pl.ap }, (_, i) => `<button class="btn sm" data-act="invest" data-n="${i + 1}">투자 ${i + 1} → 다음 턴 +${pl.invested + i + 2}</button>`).join('') : '';
-      const useBtn = pd && pd.k === 'play' && pd.info.kind === 'none' ? `<button class="btn pri" data-act="usecard">사용하기</button>` : '';
+      let useBtn = '';
+      if (pd && pd.k === 'play') {
+        if (pd.info.kind === 'none') useBtn = `<button class="btn pri" data-act="usecard">사용하기</button>`;
+        else if (pd.info.kind === 'anyCell' && pd.at) useBtn = `<button class="btn pri" data-act="usecell">여기에 사용</button>`;
+        else if (pd.info.ally && pd.at) useBtn = `<button class="btn pri" data-act="heraldskip">건너뛰기</button>`;
+      }
       const cancel = pd ? `<button class="btn sm" data-act="cancel">취소</button>` : '';
       actions = `<div class="actions"><span class="ap" aria-label="행동권 ${pl.ap}">${pips}</span><b style="margin-right:8px">행동권 ${pl.ap}</b>${useBtn}${cancel}${inv}
         <span style="flex:1"></span><button class="btn warn sm" data-act="concede" ${st.phase === 'over' ? 'disabled' : ''}>항복</button>
@@ -521,7 +731,7 @@
       <div class="col left">${barHtml(foe)}${barHtml(me)}${infoHtml()}</div>
       <div class="center">
         <div class="status"><span class="msg${S.msgErr ? ' err' : ''}">${esc(msg)}</span>${netWarn}<div class="timer hide" id="timer"><span>-</span><div class="t"><i></i></div></div></div>
-        <div class="boardwrap">${boardSvg(st, view, { hl, compass, preview, showLast: S.showLast })}</div>
+        <div class="boardwrap" id="bwrap">${boardSvg(st, view, { hl, compass, preview, showLast: S.showLast })}</div>
         <div class="toggles">
           <label><input type="checkbox" data-tg="showPreview" ${S.showPreview ? 'checked' : ''}> 턴 종료 미리보기</label>
           <label><input type="checkbox" data-tg="showLast" ${S.showLast ? 'checked' : ''}> 직전 결과</label>
@@ -557,10 +767,44 @@
         <button class="btn" data-act="closemodal">보드 보기</button><button class="btn" data-act="tolobby">로비로</button></div></div></div>`;
     } else if (S.modal === 'survey') h = surveyHtml();
     else if (S.modal === 'rules') h = rulesHtml();
+    else if (S.modal === 'deck') h = deckEditHtml();
     else if (S.confirm) {
       h = `<div class="overlay"><div class="modal"><h2>${esc(S.confirm.title)}</h2><p>${esc(S.confirm.text)}</p><div class="row"><button class="btn pri" data-act="confirmyes">${esc(S.confirm.yes)}</button><button class="btn" data-act="confirmno">취소</button></div></div></div>`;
     }
+    const old = ovl.querySelector('.modal'), keep = old && old.dataset.m && old.dataset.m === S.modal ? old.scrollTop : 0;
     ovl.innerHTML = h;
+    if (keep) { const nw = ovl.querySelector('.modal'); if (nw) nw.scrollTop = keep; }
+  }
+
+  // ── 덱 편집 ──
+  const cardCostIn = cd => (cd.cost === 'cfg' ? S.cfg.masterUpCost : cd.cost);
+  function deckEditHtml() {
+    const h = S.deckHero, R = CC.DECK_RULES, hero = HEROES[h];
+    const list = Array.isArray(S.decks[h]) ? S.decks[h] : hero.deck;
+    const cnt = {}, rec = {};
+    list.forEach(id => (cnt[id] = (cnt[id] || 0) + 1));
+    hero.deck.forEach(id => (rec[id] = (rec[id] || 0) + 1));
+    const err = CC.validateDeck(h, list), pool = CC.poolFor(h);
+    const sorter = (a, b) => cardCostIn(CARDS[a]) - cardCostIn(CARDS[b]) || CARDS[a].name.localeCompare(CARDS[b].name, 'ko');
+    const groups = [['영웅 전용', id => CARDS[id].hero], [RACE_KO[hero.race] + ' 기물', id => !CARDS[id].hero && CARDS[id].type === 'unit'], ['공용 주문', id => !CARDS[id].hero && CARDS[id].type === 'spell']];
+    const row = id => {
+      const cd = CARDS[id], n = cnt[id] || 0, max = Math.min(cd.type === 'spell' ? R.spellMax : R.unitMax, cd.hero ? R.heroMax : 9);
+      const stat = cd.type === 'unit' ? `공 ${cd.atk} · 체 ${cd.hp} · 사 ${cd.rng} · 이 ${cd.mv}` : '주문';
+      return `<div class="drow${n ? ' in' : ''}"><span class="cost">${cardCostIn(cd)}</span>
+        <div class="dmain"><b>${esc(cd.name)}</b> <span class="sub">${stat}</span>${rec[id] ? ` <span class="rec">추천 ×${rec[id]}</span>` : ''}<div class="dtx">${esc(cd.text)}</div></div>
+        <div class="dctl"><button class="btn sm" data-act="deckm" data-id="${id}" ${n ? '' : 'disabled'} aria-label="${esc(cd.name)} 빼기">−</button><b>${n}/${max}</b><button class="btn sm" data-act="deckp" data-id="${id}" ${n < max && list.length < R.size ? '' : 'disabled'} aria-label="${esc(cd.name)} 넣기">+</button></div></div>`;
+    };
+    return `<div class="overlay"><div class="modal deckmodal" data-m="deck"><h2>덱 편집</h2>
+      <div class="decktabs">${Object.entries(HEROES).map(([id, x]) => `<button class="btn sm${id === h ? ' pri' : ''}" data-act="deckhero" data-h="${id}">${esc(x.name)}</button>`).join('')}</div>
+      <p class="sub">덱은 ${R.size}장. 같은 주문은 ${R.spellMax}장, 같은 기물은 ${R.unitMax}장까지 넣습니다. 바꾸면 바로 저장되고, 규칙에 안 맞는 덱은 추천 덱으로 플레이됩니다.</p>
+      <div class="deckstat ${err ? 'bad' : 'ok'}"><b>${list.length}/${R.size}장</b> ${err ? esc(err) : '규칙에 맞는 덱입니다'}</div>
+      ${groups.map(([t, f]) => { const ids = pool.filter(f).sort(sorter); return ids.length ? `<h3>${t}</h3>` + ids.map(row).join('') : ''; }).join('')}
+      <div class="row"><button class="btn" data-act="deckreset">추천 덱으로</button><button class="btn" data-act="deckclear">모두 빼기</button><span style="flex:1"></span><button class="btn pri" data-act="deckclose">닫기</button></div></div></div>`;
+  }
+  function deckChange(fn) {
+    const h = S.deckHero, list = (Array.isArray(S.decks[h]) ? S.decks[h] : HEROES[h].deck).slice();
+    fn(list);
+    S.decks[h] = list; LS.set('cc.decks', S.decks); renderOverlay();
   }
 
   function surveyHtml() {
@@ -584,6 +828,7 @@
     const c = S.st ? S.st.cfg : S.cfg;
     return `<div class="overlay"><div class="modal rules"><h2>규칙 요약</h2>
       <h3>목표</h3><ul><li>상대 왕의 체력을 0으로 만들면 승리. 양쪽 왕이 같이 죽으면 남은 왕 체력 → 남은 기물 수로 판정.</li></ul>
+      <h3>덱</h3><ul><li>덱은 ${CC.DECK_RULES.size}장. 같은 주문은 ${CC.DECK_RULES.spellMax}장, 같은 기물은 ${CC.DECK_RULES.unitMax}장까지. 로비의 '덱 편집'에서 바꾸고, 규칙에 안 맞으면 추천 덱으로 플레이합니다. 온라인에서는 각자 자기 덱을 씁니다.</li></ul>
       <h3>흐름</h3><ul><li>초기 배치: 덱에서 기물을 비용 합계 ${c.placeBudget}까지 맨 뒷열에 놓습니다. 후공은 선공 배치를 보고 놓습니다.</li>
         <li>시작 손패 ${c.handStart}장, 멀리건 ${c.mulligan}회.</li>
         <li>행동권은 1턴 1, 2턴 2, 3턴부터 3. 받은 기본 행동권만큼 카드를 뽑습니다(손패 상한 ${c.handMax}장, 넘치면 덱 맨 아래로).</li>
@@ -603,7 +848,12 @@
         <li>숙련 N은 카드마다 저장되고 처음 1, 쓸 때마다 +1. 영혼 수확은 왕의 공격력·체력·사거리 +1(이동 제외)과 카드 1장 드로우.</li>
         <li>해골 수레바퀴는 원하는 방향으로 굴리고, 아군은 통과, 맵 끝이나 사라진 칸에서 멈춥니다.</li>
         <li>휘잉 돌풍!은 기물·나무·맵 끝·사라진 칸에 막히면 멈춥니다. 꼬마 해골 소환 칸이 막히면 적 왕 주변 빈칸, 그것도 없으면 소환되지 않습니다.</li>
-        <li>살 주고 뼈 치기!는 왕도 노릴 수 있습니다.</li></ul>
+        <li>살 주고 뼈 치기!는 왕도 노릴 수 있습니다.</li>
+        <li>슝슝 전령: 놓은 뒤 아군 기물 하나를 골라 그 기물의 턴 종료 행동(이동·공격)을 바로 한 번 시킵니다. 고를 기물이 없으면 건너뜁니다.</li>
+        <li>삐딱 비숍은 2시·10시로 지그재그 전진합니다. 스르륵 유령은 기물을 뛰어넘어 이동합니다.</li>
+        <li>철통 근위병은 왕을 노린 '공격'만 대신 받고(주문·폭발 제외), 방패봇은 인접 아군 로봇이 받는 모든 피해를 대신 받습니다.</li>
+        <li>파이어볼·회오리는 보드의 아무 칸이나 중심으로 고릅니다(한 번 누르면 범위 표시, 같은 칸을 다시 누르면 사용).</li>
+        <li>토큰 상한을 넘겨 사라지는 토큰은 '소멸'이라 유언·무덤 같은 사망 효과가 발동하지 않습니다.</li></ul>
       <div class="row"><button class="btn pri" data-act="closemodal">닫기</button></div></div></div>`;
   }
 
@@ -653,7 +903,22 @@
     if (st.phase !== 'play') { if (p) { S.sel = p.id; render(); } return; }
     if (pd && pd.k === 'play') {
       const info = pd.info;
+      if (info.kind === 'cell' && info.ally) {
+        if (pd.at) {
+          if (p && heraldCands(st, side).includes(p.id)) dispatch({ t: 'play', uid: pd.uid, c: pd.at.c, d: pd.at.d, pid: p.id });
+          else if (!p && info.cells.some(x => x.c === c && x.d === d)) { pd.at = { c, d }; render(); }
+          return;
+        }
+        if (!info.cells.some(x => x.c === c && x.d === d)) { S.msg = '초록 칸(내 진영 뒤 3줄)에 놓으세요'; S.msgErr = true; render(); return; }
+        if (!heraldCands(st, side).length) { dispatch({ t: 'play', uid: pd.uid, c, d }); return; }
+        pd.at = { c, d }; S.msg = ''; S.msgErr = false; render(); return;
+      }
       if (info.kind === 'cell') { dispatch({ t: 'play', uid: pd.uid, c, d }); return; }
+      if (info.kind === 'anyCell') {
+        if (pd.at && pd.at.c === c && pd.at.d === d) dispatch({ t: 'play', uid: pd.uid, c, d });
+        else { pd.at = { c, d }; render(); }
+        return;
+      }
       if (!p) return;
       if (info.kind === 'piece' && info.pids.includes(p.id)) { dispatch({ t: 'play', uid: pd.uid, pid: p.id }); return; }
       if (info.kind === 'pieceDir' && info.pids.includes(p.id)) { pd.pid = p.id; render(); return; }
@@ -726,7 +991,7 @@
     if (!b) return;
     const a = b.dataset.act, st = S.st;
     switch (a) {
-      case 'hero': if (b.dataset.w === 'A') { S.heroA = b.dataset.h; LS.set('cc.heroA', S.heroA); if (NET.role === 'guest') NET.send({ t: 'hello', hero: S.heroA }); } else { S.heroB = b.dataset.h; LS.set('cc.heroB', S.heroB); } render(); break;
+      case 'hero': if (b.dataset.w === 'A') { S.heroA = b.dataset.h; LS.set('cc.heroA', S.heroA); if (NET.role === 'guest') sendHello(); } else { S.heroB = b.dataset.h; LS.set('cc.heroB', S.heroB); } render(); break;
       case 'curtain': S.curtain = b.checked; LS.set('cc.curtain', S.curtain); break;
       case 'start': NET.close(); S.net = { status: '' }; startGame(b.dataset.mode); break;
       case 'host': S.net = { status: 'starting', code: NET.newCode() }; NET.host(S.net.code); render(); break;
@@ -741,10 +1006,17 @@
       case 'hoststart':
         if (!S.net.guestHero) break;
         S.mode = 'host'; S.heroB = S.net.guestHero;
-        S.st = CC.newGame({ heroA: S.heroA, heroB: S.net.guestHero, cfg: S.cfg });
+        S.st = newLocalGame(S.heroA, S.net.guestHero, S.net.guestDeck);
         S.meta = { id: S.st.seed + '-' + Date.now(), started: Date.now() };
         S.screen = 'game'; S.sel = null; clearPending(); S.msg = ''; S.modal = null; S.logged = false; S.lastActive = null; S.timerKey = '';
         afterChange(); break;
+      case 'deckedit': S.deckHero = b.dataset.h; S.modal = 'deck'; renderOverlay(); break;
+      case 'deckhero': S.deckHero = b.dataset.h; renderOverlay(); break;
+      case 'deckp': deckChange(l => l.push(b.dataset.id)); break;
+      case 'deckm': deckChange(l => { const i = l.lastIndexOf(b.dataset.id); if (i >= 0) l.splice(i, 1); }); break;
+      case 'deckreset': deckChange(l => { l.length = 0; l.push(...HEROES[S.deckHero].deck); }); break;
+      case 'deckclear': deckChange(l => { l.length = 0; }); break;
+      case 'deckclose': S.modal = null; if (NET.role === 'guest') sendHello(); render(); break;
       case 'cfgreset': S.cfg = Object.assign({}, CC.DEFAULT_CFG); LS.set('cc.cfg', {}); render(); break;
       case 'rules': S.modal = 'rules'; renderOverlay(); break;
       case 'stats': S.screen = 'stats'; render(); break;
@@ -769,6 +1041,7 @@
       case 'mulligan': dispatch({ t: 'mulligan', idxs: [...S.mull] }); break;
       case 'card': onCard(b.dataset.uid); break;
       case 'usecard': if (S.pending) dispatch({ t: 'play', uid: S.pending.uid }); break;
+      case 'usecell': case 'heraldskip': if (S.pending && S.pending.at) dispatch({ t: 'play', uid: S.pending.uid, c: S.pending.at.c, d: S.pending.at.d }); break;
       case 'cancel': clearPending(); S.msg = ''; S.msgErr = false; render(); break;
       case 'manual': if (S.sel != null) { S.pending = { k: 'manual', pid: S.sel, to: null }; S.msg = ''; render(); } break;
       case 'manualgo': if (S.pending && S.pending.to) dispatch({ t: 'manual', pid: S.pending.pid, to: { c: S.pending.to.c, d: S.pending.to.d } }); break;
@@ -781,7 +1054,7 @@
       case 'end': dispatch({ t: 'end' }); break;
       case 'concede': S.confirm = { title: '항복할까요?', text: '이 판은 패배로 기록됩니다.', yes: '항복', then: 'concede' }; renderOverlay(); break;
       case 'again':
-        if (S.mode === 'host') { if (!NET.isOpen()) { toast('상대와 연결되어 있지 않습니다'); break; } S.st = CC.newGame({ heroA: S.heroA, heroB: S.net.guestHero || S.st.players.B.hero, cfg: S.cfg }); S.meta = { id: S.st.seed + '-' + Date.now(), started: Date.now() }; S.modal = null; S.logged = false; S.sel = null; clearPending(); S.lastActive = null; S.timerKey = ''; afterChange(); }
+        if (S.mode === 'host') { if (!NET.isOpen()) { toast('상대와 연결되어 있지 않습니다'); break; } S.st = newLocalGame(S.heroA, S.net.guestHero || S.st.players.B.hero, S.net.guestDeck); S.meta = { id: S.st.seed + '-' + Date.now(), started: Date.now() }; S.modal = null; S.logged = false; S.sel = null; clearPending(); S.lastActive = null; S.timerKey = ''; afterChange(); }
         else startGame(S.mode);
         break;
       case 'closemodal': S.modal = null; S.survey = null; renderOverlay(); break;
@@ -808,7 +1081,7 @@
   });
   document.addEventListener('input', ev => { const t = ev.target; if (t.dataset.svs === 'note' && S.survey) S.survey.note = t.value.slice(0, 500); if (t.id === 'joincode') S.joinCode = t.value.toUpperCase(); });
   document.addEventListener('keydown', ev => {
-    if (ev.key === 'Escape') { if (S.pending) { clearPending(); S.msg = ''; render(); } else if (S.modal === 'rules') { S.modal = S.st && S.st.phase === 'over' ? 'over' : null; renderOverlay(); } }
+    if (ev.key === 'Escape') { if (S.pending) { clearPending(); S.msg = ''; render(); } else if (S.modal === 'rules') { S.modal = S.st && S.st.phase === 'over' ? 'over' : null; renderOverlay(); } else if (S.modal === 'deck') { S.modal = null; render(); } }
   });
   function saveCfg() {
     const diff = {}; for (const k of Object.keys(S.cfg)) if (JSON.stringify(S.cfg[k]) !== JSON.stringify(CC.DEFAULT_CFG[k])) diff[k] = S.cfg[k];
