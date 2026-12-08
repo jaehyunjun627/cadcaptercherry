@@ -340,7 +340,8 @@
     pl.baseAp = base;
     pl.ap = Math.min(st.cfg.apCap, base + pl.apBonus);
     pl.ap += pl.apGift || 0; pl.apGift = 0;
-    pl.apBonus = 0; pl.invested = 0; pl.usedUpgrades = 0; pl.extraUpgrades = 0; pl.unitsPlayed = 0; pl.smithDrew = false;
+    pl.apBonus = 0; pl.invested = 0; pl.usedUpgrades = 0; pl.extraUpgrades = 0; pl.unitsPlayed = 0; pl.smithDrew = false; pl.freeActs = st.cfg.freeActions || 0; pl.cardsPlayed = 0; pl.spellHit = false; pl.powerUsed = false;
+    for (const q of st.pieces) if (q.side === side) q.apGot = 0;
     for (const p of st.pieces) if (p.side === side) { p.moved = 0; p.manual = false; }
     st.deadThisTurn = [];
     draw(st, side, base + (HEROES[pl.hero].drawBonus || 0));
@@ -510,8 +511,8 @@
     }
     if (path.length > 1) ev.push({ k: 'move', pid: p.id, side: p.side, path });
   }
-  function attack(st, p, primary, ev) {
-    const e = eff(st, p);
+  function attack(st, p, primary, ev, bonus) {
+    const e = Object.assign({}, eff(st, p)); e.atk += bonus || 0;
     let targets = [primary];
     if (p.abil.includes('multi3')) targets = targets.concat(sortTargets(st, p, enemiesInRange(st, p, p).filter(q => q !== primary), p).slice(0, 2));
     if (p.abil.includes('cleave')) targets = targets.concat(st.pieces.filter(q => q.side !== p.side && q !== primary && hexDist(q, p) === 1));
@@ -529,10 +530,18 @@
     if (tg.length && eff(st, p).atk > 0) attack(st, p, tg[0], ev);
   }
   function autoPhase(st, side, ev) {
+    // 1단계: 모든 기물이 먼저 이동한다. 2단계: 그다음 모든 기물이 공격한다(체스 연결이 공격 전에 갖춰진다)
     const order = st.pieces.filter(p => p.side === side).sort(procCmp(side));
     for (const p of order) {
-      if (!st.pieces.includes(p)) continue;
-      autoAct(st, p, ev);
+      if (!st.pieces.includes(p) || p.abil.includes('noAct') || p.king || p.hold) continue;
+      if (p.blocked) { p.blocked = false; log(st, `${nameOf(st, p)} 길이 막혀 이동하지 않음`); continue; }
+      if (!enemiesInRange(st, p, p).length) autoMove(st, p, ev);
+      if (st.kingDead.A || st.kingDead.B) return;
+    }
+    for (const p of order) {
+      if (!st.pieces.includes(p) || p.abil.includes('noAct')) continue;
+      const tg = sortTargets(st, p, enemiesInRange(st, p, p), p);
+      if (tg.length && eff(st, p).atk > 0) attack(st, p, tg[0], ev);
       if (st.kingDead.A || st.kingDead.B) return;
     }
     // 뼈다귀 마법사: 이번 턴에 죽은 아군 하나를 그 자리에 꼬마 해골로
@@ -620,6 +629,7 @@
     switch (cd.target) {
       case 'ownChess': return { kind: 'piece', pids: own.filter(p => !p.king && p.race === 'chess').map(p => p.id) };
       case 'ownNonKing': return { kind: 'piece', pids: own.filter(p => !p.king).map(p => p.id) };
+      case 'enemyNonKing': return { kind: 'piece', pids: en.filter(p => !p.king).map(p => p.id) };
       case 'enemyUnitDir': return { kind: 'pieceDir', pids: en.filter(p => !p.king).map(p => p.id) };
       case 'anyPieceExhaust': return { kind: 'pieceEx', pids: st.pieces.map(p => p.id) };
       case 'dir': return { kind: 'dir' };
@@ -722,6 +732,20 @@
         log(st, `${sideName(st, side)} 행동권 ${n} 투자 → 다음 턴 +${pl.apBonus} (상한 ${cfg.apCap})`);
         return null;
       }
+      case 'power': {
+        const H = HEROES[pl.hero];
+        if (H.power !== 'chain') return '영웅 능력이 없습니다';
+        if (pl.powerUsed) return '영웅 능력은 턴당 1번입니다';
+        if (pl.ap < 1) return '행동권이 부족합니다';
+        const p = pieceById(st, a.pid);
+        if (!p || p.side !== side || p.king) return '왕이 아닌 아군 기물을 고르세요';
+        const n = Math.min(st.cfg.chainMax || 3, pl.cardsPlayed || 0);
+        if (n < 1) return '이번 턴에 손에서 쓴 카드가 없습니다';
+        pl.ap -= 1; pl.powerUsed = true;
+        log(st, `${sideName(st, side)} 연쇄 개조 — ${nameOf(st, p)} ${n}회 강화`);
+        for (let i = 0; i < n && st.pieces.includes(p); i++) upgradeUnit(st, p, { atk: 1, hp: 1 }, ev);
+        return null;
+      }
       case 'hold': {
         const p = pieceById(st, a.pid);
         if (!p || p.side !== side || p.king) return '왕이 아닌 내 기물을 고르세요';
@@ -786,6 +810,11 @@
       }
     }
     if (dep === 'pawnAp' && linkCount(st, p) > 0) { st.players[side].ap += 1; log(st, '선언: 아군 체스와 이어져 행동권 +1'); }
+    if (dep === 'draw1') { draw(st, side, 1); log(st, '선언: 카드 1장을 뽑음'); }
+    if (dep === 'block') {
+      const t = st.pieces.filter(q => q.side !== side && !q.king && hexDist(q, p) <= 2).sort((x, y) => eff(st, y).atk - eff(st, x).atk)[0];
+      if (t) { t.blocked = true; log(st, `선언: ${nameOf(st, t)}의 다음 자동 이동을 막음`); }
+    }
     if (dep === 'apUp') { st.players[side].ap += 1; log(st, '선언: 행동권 +1'); }
     if (dep === 'heal2') {
       for (const q of st.pieces) if (q.side === side && q !== p && hexDist(q, p) === 1 && q.dmg > 0) { q.dmg = Math.max(0, q.dmg - 2); }
@@ -813,6 +842,7 @@
       switch (cd.target) {
         case 'ownChess': tgt = pieceById(st, a.pid); if (!tgt || tgt.side !== side || tgt.king || tgt.race !== 'chess') return '아군 체스 기물을 고르세요'; if (!kingOf(st, side)) return '왕이 없습니다'; break;
         case 'ownNonKing': tgt = pieceById(st, a.pid); if (!tgt || tgt.side !== side || tgt.king) return '왕이 아닌 아군 기물을 고르세요'; break;
+        case 'enemyNonKing': tgt = pieceById(st, a.pid); if (!tgt || tgt.side !== en || tgt.king) return '왕이 아닌 적 기물을 고르세요'; break;
         case 'enemyUnitDir': tgt = pieceById(st, a.pid); if (!tgt || tgt.side !== en || tgt.king) return '왕이 아닌 적 기물을 고르세요'; if (!(a.dir >= 0 && a.dir < 6)) return '방향을 고르세요'; break;
         case 'anyPieceExhaust': {
           tgt = pieceById(st, a.pid); if (!tgt) return '기물을 고르세요';
@@ -838,7 +868,9 @@
     const N = (pl.mastery[card.uid] || 0) + 1;
     if (cd.mastery) pl.mastery[card.uid] = N;
     st.stats.played[side][card.id] = (st.stats.played[side][card.id] || 0) + 1;
-    let exhaust = false;
+    let exhaust = !!cd.exhaust;
+    if (card.id !== 'coin') pl.cardsPlayed = (pl.cardsPlayed || 0) + 1;
+    const evBefore = ev.length, enemyIds = new Set(st.pieces.filter(q => q.side !== side).map(q => q.id));
     if (cd.type === 'unit') { pl.unitsPlayed = (pl.unitsPlayed || 0) + 1; createUnit(st, side, card.id, a.c, a.d, ev, N, card.uid, a); }
     else {
       log(st, `${sideName(st, side)} ${cd.name} 사용`);
@@ -856,10 +888,23 @@
           if (st.cfg.upgradeAction) { pl.extraUpgrades = (pl.extraUpgrades || 0) + 1; pl.nextUpgradeOne = true; }
           log(st, `이후 강화마다 무작위 수치 +1을 ${N}회 더 적용`);
           break;
-        case 'tune': case 'patch': case 'boost': case 'scope': case 'double': case 'overload':
+        case 'emergency': case 'boost':
           for (let i = 0; i < (cd.upTimes || 1) && st.pieces.includes(tgt); i++) upgradeUnit(st, tgt, cd.up, ev);
           if (cd.draw) draw(st, side, cd.draw);
           break;
+        case 'supply': draw(st, side, 1); break;
+        case 'halt': tgt.blocked = true; log(st, `${nameOf(st, tgt)}의 다음 자동 이동을 막음`); break;
+        case 'again': {
+          const dc = discardOf(pl);
+          for (let i = dc.length - 1; i >= 0; i--) if (dc[i].id !== 'again') { const c = dc.splice(i, 1)[0]; pl.hand.push(c); log(st, `${CARDS[c.id].name}을(를) 손으로 가져옴`); break; }
+          break;
+        }
+        case 'recover': if (pl.spellHit) { pl.ap += 1; log(st, '주문으로 피해를 줬으므로 행동권 +1'); } else log(st, '조건 미충족(행동권 없음)'); break;
+        case 'save': {
+          const n = pl.ap; if (n > 0) { pl.ap = 0; pl.invested += n; pl.apBonus = pl.invested + 1; st.stats.invests[side] += n; }
+          log(st, n > 0 ? `행동권 ${n}을(를) 넘김 → 다음 턴 +${pl.apBonus}` : '넘길 행동권이 없음');
+          break;
+        }
         case 'mass': {
           const pool = st.pieces.filter(q => q.side === side && !q.king);
           for (let i = 0; i < (cd.upCount || 3) && pool.length; i++) upgradeUnit(st, pool.splice(Math.floor(rnd(st) * pool.length), 1)[0], cd.up, ev);
@@ -946,6 +991,7 @@
         case 'spike': st.traps.push({ side, c: a.c, d: a.d, dmg: cd.dmg || 3 }); break; // 위치는 기록·이벤트에 남기지 않는다
       }
     }
+    if (cd.type === 'spell' && ev.slice(evBefore).some(e => e.k === 'atk' && e.dmg > 0 && enemyIds.has(e.tid))) pl.spellHit = true;
     if (card.id === 'coin') { /* 1회용: 덱으로 돌아가지 않고 사라진다 */ }
     else if (exhaust) { pl.exhausted.push(card); log(st, `${cd.name} 소멸`); } else discardOf(pl).push(card);
     resolveDeaths(st, ev);
@@ -958,7 +1004,8 @@
     if (!p || p.side !== side) return '내 기물을 고르세요';
     if (p.abil.includes('noAct')) return '이 기물은 행동할 수 없습니다';
     if (st.cfg.manualOncePerPiece && p.manual) return '이 기물은 이번 턴에 이미 행동했습니다';
-    if (pl.ap < st.cfg.actionCost) return '행동권이 부족합니다';
+    const free = (pl.freeActs || 0) > 0, acost = free ? 0 : st.cfg.actionCost;
+    if (pl.ap < acost) return '행동권이 부족합니다';
     let dest = null;
     if (a.to) { dest = reachable(st, p).find(x => x.c === a.to.c && x.d === a.to.d); if (!dest) return '갈 수 없는 칸입니다'; }
     let tgt = null;
@@ -968,7 +1015,7 @@
       if (!attackablesFrom(st, p, dest || { c: p.c, d: p.d, n: 0 }).includes(tgt.id)) return '사거리 밖입니다';
     }
     if (!dest && !tgt) return '이동할 칸이나 공격 대상을 고르세요';
-    pl.ap -= st.cfg.actionCost; p.manual = true; st.stats.manuals[side]++;
+    pl.ap -= acost; if (free) pl.freeActs--; p.manual = true; st.stats.manuals[side]++;
     if (dest) {
       const from = { c: p.c, d: p.d };
       p.c = dest.c; p.d = dest.d; p.moved += dest.n;
@@ -976,7 +1023,7 @@
       log(st, `${nameOf(st, p)} 행동: ${dest.n}칸 이동`);
       if (trapCheck(st, p, ev)) resolveDeaths(st, ev);
     }
-    if (tgt && st.pieces.includes(p)) attack(st, p, tgt, ev);
+    if (tgt && st.pieces.includes(p)) attack(st, p, tgt, ev, st.cfg.manualAtkBonus || 0);
     checkOver(st);
     return null;
   }
@@ -1021,6 +1068,7 @@
         t.push('숙련 ' + STAT_KO[stat] + (dir === null ? '' : '(' + DIR_NAMES[dir] + ')') + ' +1');
       }
       parts.push(t.join(', '));
+      if (p.abil.includes('upAp') && st.active === p.side && (p.apGot || 0) < 2) { p.apGot = (p.apGot || 0) + 1; pl.ap += 1; t.push('행동권 +1'); parts[parts.length - 1] = t.join(', '); }
     }
     st.stats.upgrades[p.side]++;
     let txt = `${nameOf(st, p)} 강화: ${parts.join(' / 한 번 더: ')}`;

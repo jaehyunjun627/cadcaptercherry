@@ -325,7 +325,7 @@
       const [px, py] = P(x.c, x.d), k = CC.key(x.c, x.d);
       if (st.removed[k]) { s += `<polygon points="${hexPts(px, py, 0.97)}" fill="#1a1220" stroke="#4a3a55" stroke-width="0.03" stroke-dasharray="0.1 0.1"/>`; continue; }
       if (st.trees && st.trees[k]) { s += treeSvg(px, py, st.marked[k] || (st.treeMarked && st.treeMarked[k])); continue; }
-      const z = CC.depth('A', x.d) <= 2 ? 'zA' : CC.depth('B', x.d) <= 2 ? 'zB' : '';
+      const da = CC.depth('A', x.d), db = CC.depth('B', x.d), z = da < db ? 'zA' : db < da ? 'zB' : ''; // 보드를 정확히 반반(32칸씩, 가운데 줄 5칸 중립)
       s += `<polygon class="cell ${z}${st.marked[k] ? ' marked' : ''}" points="${hexPts(px, py, 0.97)}" data-c="${x.c}" data-d="${x.d}"/>`;
       if (hl.range && hl.range.has(k)) s += `<polygon class="hl" style="fill:#e5484d;opacity:.2" points="${hexPts(px, py, 0.9)}"/>`;
       if (hl.cells && hl.cells.has(k)) s += `<polygon class="hl" points="${hexPts(px, py, 0.78)}"/>`;
@@ -425,8 +425,35 @@
     else renderGame();
     renderOverlay();
     if (S.screen === 'game') playFx(S.st); else if (FX.layer) FX.layer.innerHTML = '';
+    if (S.screen === 'game') phaseBanner(S.st);
   }
 
+  // ── 페이즈·턴 안내: 배치 페이즈, 멀리건, 'N라운드 · 내 턴'을 화면 가운데에 잠깐 띄운다(전투 재생이 끝난 뒤) ──
+  function phaseBanner(st) {
+    if (!st || st.phase === 'over' || (S.mode === 'hot' && S.curtainFor)) return;
+    const key = (S.meta && S.meta.id) + '|' + st.phase + '|' + (st.phase === 'play' ? st.round + st.active : '');
+    if (key === S.bannerKey) return;
+    S.bannerKey = key;
+    let big, sub;
+    if (st.phase === 'place') { big = '배치 페이즈'; sub = '뒤 1줄에 시작 기물을 놓으세요'; }
+    else if (st.phase === 'mulligan') { big = '멀리건'; sub = '바꿀 카드를 고르세요'; }
+    else {
+      const mine = S.mode === 'hot' || st.active === actingSide(), pl = st.players[st.active];
+      big = mine ? (S.mode === 'hot' ? CC.sideName(st, st.active) + ' 턴' : '내 턴') : '상대 턴';
+      sub = `${st.round}라운드 · ${pl.turn}턴째 · 행동권 ${pl.ap}`;
+    }
+    const show = () => {
+      document.querySelectorAll('.pbanner').forEach(e => e.remove());
+      const el = document.createElement('div');
+      el.className = 'pbanner' + (st.phase === 'play' && !(S.mode === 'hot' || st.active === actingSide()) ? ' foe' : '');
+      el.setAttribute('role', 'status');
+      el.innerHTML = `<b>${esc(big)}</b><span>${esc(sub)}</span>`;
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), RM ? 900 : 1500);
+    };
+    const wait = Math.max(0, FX.until - Date.now());
+    if (wait) setTimeout(show, wait); else show();
+  }
   // ── 연출: 공격·사망 (아이콘을 넣기 전 임시 연출) ──
   // 상태가 바뀔 때(st.seq) 직전 이벤트를 차례로 재생한다. 보드를 다시 그려도 지워지지 않도록
   // 보드 위에 겹친 별도 SVG(#fxlayer)에 그린다. 피해가 클수록 크고 세게.
@@ -787,10 +814,10 @@
         btns = pd.stat === 'rng' ? `<p>사거리를 늘릴 방향을 보드의 화살표로 고르세요.</p><div class="btns"><button class="btn sm" data-act="cancel">취소</button></div>` :
           `<div class="btns"><button class="btn sm" data-act="upg" data-s="both">공격력·최대 체력 +1</button><button class="btn sm" data-act="upg" data-s="rng">사거리 +1 (방향)</button><button class="btn sm" data-act="cancel">취소</button></div>`;
       } else {
-        const ac = st.cfg.actionCost, uc = CC.upgradeCost(st, p.side), ap = st.players[p.side].ap;
+        const pls = st.players[p.side], ac = pls.freeActs > 0 ? 0 : st.cfg.actionCost, uc = CC.upgradeCost(st, p.side), ap = pls.ap;
         const canManual = !p.abil.includes('noAct') && !(st.cfg.manualOncePerPiece && p.manual) && ap >= ac;
         const left = CC.upgradesLeft(st, p.side);
-        btns = `<div class="btns"><button class="btn sm" data-act="manual" ${canManual ? '' : 'disabled'}>행동 (${ac})</button>${!st.cfg.upgradeAction ? '' : `<button class="btn sm" data-act="upgrade" ${ap >= uc && left > 0 ? '' : 'disabled'}>강화 (${uc} · ${left}회 남음)</button>`}${p.king ? '' : `<button class="btn sm${p.hold ? ' pri' : ''}" data-act="hold" data-pid="${p.id}">${p.hold ? '제자리 해제' : '제자리 지키기'}</button>`}</div><p class="hint">기물을 우클릭하면 바로 행동·제자리 지키기를 고를 수 있습니다.</p>`;
+        btns = `<div class="btns"><button class="btn sm" data-act="manual" ${canManual ? '' : 'disabled'}>행동 (${ac ? ac : '무료'})</button>${powerBtn(st, p, 'btn sm')}${!st.cfg.upgradeAction ? '' : `<button class="btn sm" data-act="upgrade" ${ap >= uc && left > 0 ? '' : 'disabled'}>강화 (${uc} · ${left}회 남음)</button>`}${p.king ? '' : `<button class="btn sm${p.hold ? ' pri' : ''}" data-act="hold" data-pid="${p.id}">${p.hold ? '제자리 해제' : '제자리 지키기'}</button>`}</div><p class="hint">기물을 우클릭하면 바로 행동·제자리 지키기를 고를 수 있습니다.</p>`;
       }
     }
     return `<div class="ppop" id="ppop" role="dialog" aria-label="기물 정보"><button class="pclose" data-act="desel" aria-label="닫기">×</button><h3><span class="dot ${p.side}"></span> ${esc(CC.nameOf(st, p))}</h3>
@@ -800,7 +827,7 @@
 
   // ── 카드 앞면(손패·배치 툴팁·덱 보기 공용) ──
   const SWORD_SVG = '<svg class="sw" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 2.5l-1 4.2L9 17.2l-2.2-2.2L17.3 4.5z" fill="#e9eef5" stroke="#120c16" stroke-width="1.2" stroke-linejoin="round"/><path d="M4.2 13.8l6 6M6 18l-2.6 2.6" stroke="#120c16" stroke-width="2.6" stroke-linecap="round"/><path d="M4.2 13.8l6 6" stroke="#c9932b" stroke-width="1.4" stroke-linecap="round"/></svg>';
-  const SPELL_GLYPH = { castling: '⇄', masterup: '⚙', harvest: '☽', wheel: '◎', gust: '➶', bone: '✖', quake: '≋', fireball: '✹', whirl: '↻', sweep: '✦', wallup: '▦', spike: '▲', coin: '●', rally: '⚑', recruit: '✚', warband: '⚔', tune: '✎', patch: '✚', boost: '▲', scope: '◎', double: '⇈', mass: '✷', overload: '⚡' };
+  const SPELL_GLYPH = { castling: '⇄', masterup: '⚙', harvest: '☽', wheel: '◎', gust: '➶', bone: '✖', quake: '≋', fireball: '✹', whirl: '↻', sweep: '✦', wallup: '▦', spike: '▲', coin: '●', rally: '⚑', recruit: '✚', warband: '⚔', emergency: '✚', supply: '✉', halt: '✋', again: '↺', recover: '⟲', save: '⧗', tune: '✎', patch: '✚', boost: '▲', scope: '◎', double: '⇈', mass: '✷', overload: '⚡' };
   const KW_RE = /(연결 보너스|선언|유언|숙련|돌격|추모|흡수|토큰)(?=[:. ]|$)/g;
   const kwText = t => esc(t).replace(KW_RE, '<b class="kw">$1</b>');
   function cardFrame(cd) {
@@ -917,7 +944,7 @@
     else if (st.phase === 'mulligan' && can) side = `<button class="endbtn" data-act="mulligan">${S.mull.size ? S.mull.size + '장<br>바꾸기' : '그대로<br>확정'}</button>`;
     else if (play || st.phase === 'over') {
       const pips = Array.from({ length: Math.max(pl.ap, 3) }, (_, i) => `<i class="${i < pl.ap ? 'f' : ''}"></i>`).join('');
-      const inv = can && pl.ap > 0 ? `<div class="inv" role="group" aria-label="투자"><div class="invh">투자 <span>남은 행동권을 넘기면 다음 턴에 1 더</span></div>${Array.from({ length: pl.ap }, (_, i) => `<button class="invbtn" data-act="invest" data-n="${i + 1}"><b>${i + 1}</b> 넘기기 → 다음 턴 <b>+${pl.invested + i + 2}</b></button>`).join('')}</div>` : (pl.apBonus ? `<div class="inv"><div class="invh">투자 완료 <span>다음 턴 행동권 +${pl.apBonus}</span></div></div>` : '');
+      const inv = pl.apBonus ? `<div class="inv"><div class="invh">아껴 둠 <span>다음 턴 행동권 +${pl.apBonus}</span></div></div>` : '';
       side = `<button class="endbtn${can ? ' ready' : ''}" data-act="end" ${can ? '' : 'disabled'}>${can ? '턴<br>종료' : '상대<br>차례'}</button>
         <div class="ap" aria-label="행동권 ${pl.ap}">${pips}</div><div class="apnote">행동권 <b>${pl.ap}</b>${pl.apBonus ? ` · 다음 +${pl.apBonus}` : ''}</div>${inv}`;
     }
@@ -956,6 +983,14 @@
   }
 
   // 기물 우클릭 메뉴: 행동·강화·제자리 지키기
+  // 기술자 영웅 능력: 연쇄 개조(이번 턴에 손에서 쓴 카드 수만큼, 최대 3회 강화)
+  function powerBtn(st, p, cls) {
+    const pl = st.players[p.side];
+    if (p.king || HEROES[pl.hero].power !== 'chain') return '';
+    const n = Math.min(st.cfg.chainMax || 3, pl.cardsPlayed || 0), ok = !pl.powerUsed && pl.ap >= 1 && n > 0;
+    return cls ? `<button class="${cls}" data-act="power" data-pid="${p.id}" ${ok ? '' : 'disabled'}>연쇄 개조 ${n}회 (1)</button>`
+      : `<button data-act="power" data-pid="${p.id}" ${ok ? '' : 'disabled'}><b>연쇄 개조</b><span>${pl.powerUsed ? '이번 턴 사용함' : `이번 턴 쓴 카드 ${pl.cardsPlayed || 0}장 → ${n}회 강화 · 행동권 1`}</span></button>`;
+  }
   function ctxHtml() {
     const st = S.st, c = S.ctx; if (!c) return '';
     const p = CC.pieceById(st, c.pid); if (!p) return '';
@@ -963,10 +998,10 @@
     const e = CC.eff(st, p);
     let items = '';
     if (mine) {
-      const pl = st.players[p.side], ac = st.cfg.actionCost, uc = CC.upgradeCost(st, p.side), left = CC.upgradesLeft(st, p.side);
+      const pl = st.players[p.side], ac = pl.freeActs > 0 ? 0 : st.cfg.actionCost, uc = CC.upgradeCost(st, p.side), left = CC.upgradesLeft(st, p.side);
       const canManual = !p.abil.includes('noAct') && !(st.cfg.manualOncePerPiece && p.manual) && pl.ap >= ac;
       const canUp = pl.ap >= uc && left > 0;
-      items += `<button data-act="manual" ${canManual ? '' : 'disabled'}><b>행동</b><span>이동·공격 · 행동권 ${ac}${p.manual ? ' · 이번 턴 함' : ''}</span></button>`;
+      items += `<button data-act="manual" ${canManual ? '' : 'disabled'}><b>행동</b><span>이동·공격(공격력 +${st.cfg.manualAtkBonus || 0}) · ${ac ? '행동권 ' + ac : '이번 턴 첫 행동 무료'}${p.manual ? ' · 이번 턴 함' : ''}</span></button>` + powerBtn(st, p, '');
       if (st.cfg.upgradeAction) items += `<button data-act="upgnow" data-s="both" ${canUp ? '' : 'disabled'}><b>강화</b><span>공격력 +1 · 최대 체력 +${st.cfg.upgradeHp || 1} · 행동권 ${uc} · ${left}회 남음</span></button>`;
       if (st.cfg.upgradeAction && pl.masterN > 0) items += `<button data-act="upgnow" data-s="rng" ${canUp ? '' : 'disabled'}><b>사거리 강화</b><span>방향을 골라 사거리 +1</span></button>`;
       if (!p.king) items += `<button data-act="hold" data-pid="${p.id}"><b>${p.hold ? '제자리 해제' : '제자리 지키기'}</b><span>${p.hold ? '다시 자동으로 전진합니다' : '자동 이동을 멈춥니다(공격은 함)'}</span></button>`;
@@ -1141,7 +1176,7 @@
       <h3>행동권으로 하는 일</h3><ul><li>카드 사용: 기물은 내 진영(뒤 3줄) 빈 칸에, 주문은 대상에. 쓴 카드는 버린 덱으로 갑니다(소멸 카드는 게임에서 빠짐).</li>
         <li>행동(${c.actionCost}): 내 기물 하나를 직접 이동·공격. 같은 기물은 한 턴에 한 번. 왕은 이것으로만 1칸 움직입니다.</li>
         ${c.upgradeAction ? `<li>강화(${c.upgradeCost})는 턴당 1회. 내 기물(왕 포함)의 공격력 +1, 최대 체력 +${c.upgradeHp || 1}이 오르고, 같은 카드를 다시 내도 유지됩니다.</li>` : ''}<li>강화 카드(중립 주문, 0~2코스트): 손질!·덧대기!·강화!·조준 강화!·연속 강화!·일제 강화!·과부하 강화!. 왕이 아닌 아군 기물을 영구히 키우며, 같은 카드를 다시 내도 강화가 남습니다. 링크봇 공유·숙련 보너스·견습 기사(두 번 받음)·강철 골렘(+1/+1 더)·떠돌이 대장장이(1장 뽑기)가 모두 강화 카드에 반응합니다.</li>
-        <li>투자: 이번 턴 행동권 n을 넘기면 다음 턴 n+1을 더 받습니다. 보유 상한 ${c.apCap}. 화면 오른쪽 턴 종료 버튼 아래에 있습니다.</li>
+        <li>행동권 넘기기는 주문 '아껴 두기!'(0코)로 합니다: 남은 행동권 n을 모두 넘기면 다음 턴 n+1을 더 받습니다. 보유 상한 ${c.apCap}.</li><li>턴 종료: 모든 기물이 먼저 이동한 뒤, 모든 기물이 공격합니다(체스 연결이 공격 전에 갖춰짐).</li><li>'행동': 매 턴 처음 ${c.freeActions}번은 무료, 이후 행동권 ${c.actionCost}. '행동'으로 한 공격은 공격력 +${c.manualAtkBonus}.</li><li>기술자 영웅 능력 연쇄 개조(행동권 1, 턴당 1번): 이번 턴에 손에서 쓴 카드 1장당 1회, 최대 ${c.chainMax}회 아군 기물 하나를 강화. 기물을 우클릭해 씁니다.</li>
         <li>기물을 우클릭하면 행동·강화·제자리 지키기를 바로 고릅니다. 제자리 지키기를 켠 기물은 자동 이동을 하지 않고, 사거리 안의 적만 공격합니다.</li></ul>
       <h3>자동 행동 (임시 규칙)</h3><ul><li>순서: 상대 진영에 가까운 기물부터, 같은 줄이면 왼쪽부터.</li>
         <li>사거리 안에 적이 있으면 공격. 없으면 상대 왕과의 거리가 가장 줄어드는 칸으로 이동(동점 12시 → 2시 → 10시)하고, 이동 중 적이 사거리에 들어오면 멈춰서 공격합니다.</li>
@@ -1391,6 +1426,7 @@
       case 'log': S.showLog = !S.showLog; render(); break;
       case 'hold': { const pid = b.dataset.pid != null ? +b.dataset.pid : S.sel; if (pid != null) dispatch({ t: 'hold', pid }); break; }
       case 'ctxinfo': render(); break;
+      case 'power': S.ctx = null; dispatch({ t: 'power', pid: +b.dataset.pid }); break;
       case 'upgnow':
         if (S.sel == null) break;
         if (b.dataset.s === 'rng') { S.pending = { k: 'upgrade', pid: S.sel, stat: 'rng' }; S.msg = ''; render(); }

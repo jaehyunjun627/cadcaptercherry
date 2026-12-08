@@ -19,6 +19,9 @@
     kingManualMove: 1,     // 왕은 '행동'으로만 1칸 이동
     autoMoveMax: 1,        // 턴 종료 자동 진군은 최대 이 칸 수(이동거리는 '행동'에 쓴다)
     placeRows: 1,          // 초기 배치는 양쪽 모두 뒤 이 줄 수
+    chainMax: 3,           // 연쇄 개조 최대 강화 횟수
+    freeActions: 1,        // 매 턴 처음 이만큼의 '행동'은 행동권 없이
+    manualAtkBonus: 1,     // '행동'으로 한 공격은 공격력 +이 값
     upgradeAction: false,  // 행동권으로 하는 기본 강화(영웅 능력). 끄면 강화는 강화 카드로만
     upgradeHp: 2,          // 기본 강화: 공격력 +1, 최대 체력 +이 값
     shrinkStart: 10,       // 이 라운드가 끝날 때 첫 축소
@@ -30,7 +33,7 @@
     secondExtraDraw: 1,    // 후공은 시작 손패를 이만큼 더 받는다
     secondCoin: true,      // 후공은 멀리건 뒤 '동전'(0코, 이번 턴 행동권 +1, 1회용)을 받는다
     linkShareRange: 0,     // 링크봇 공유 강화가 닿는 거리(0이면 모든 로봇)
-    linkbotFuture: true,   // 링크봇 강화가 나중에 내는 로봇에도 적용되는지
+    linkbotFuture: false,  // 링크봇 강화가 나중에 내는 로봇에도 적용되는지
     masterUpCost: 1,       // 숙련된 강화! 비용(미정 → 1)
     treeCount: 8,          // 나무 수(짝수). 최전방 두 줄에 무작위 점대칭
     timer: true,
@@ -44,6 +47,8 @@
     secondExtraDraw: ['후공 추가 시작 손패', 0, 3],
     autoMoveMax: ['자동 진군 칸 수', 0, 5],
     placeRows: ['초기 배치 줄 수', 1, 3],
+    freeActions: ['매 턴 무료 행동 수', 0, 3],
+    manualAtkBonus: ['행동 공격 보너스', 0, 3],
     upgradeHp: ['기본 강화 시 최대 체력 증가', 1, 4],
     apCap: ['보유 행동권 상한(투자 상한)', 3, 9],
     actionCost: ['행동 비용', 0, 3],
@@ -134,13 +139,20 @@
     smith:    { name: '떠돌이 대장장이', short: '장', race: 'neutral', type: 'unit', cost: 1, atk: 1, hp: 3, rng: 1, mv: 1, abil: ['upDraw'], text: '아군을 강화할 때마다 카드 1장을 뽑는다(턴당 1번)' },
     golem:    { name: '강철 골렘', short: '골', race: 'neutral', type: 'unit', cost: 2, atk: 2, hp: 5, rng: 1, mv: 1, abil: ['upHeavy'], text: '강화를 받을 때마다 공격력 +1, 최대 체력 +1을 더 받는다' },
     // 강화 주문(중립): 아군 기물을 영구히 키운다. 모두 '강화'로 쳐서 링크봇 공유·숙련 보너스·견습 기사 등이 함께 터진다
-    tune:     { name: '손질!', type: 'spell', cost: 0, target: 'ownNonKing', up: { atk: 1 }, text: '강화: 왕이 아닌 아군 기물 하나 공격력 +1' },
-    patch:    { name: '덧대기!', type: 'spell', cost: 0, target: 'ownNonKing', up: { hp: 2 }, text: '강화: 왕이 아닌 아군 기물 하나 최대 체력 +2' },
-    boost:    { name: '강화!', type: 'spell', cost: 1, target: 'ownNonKing', up: { atk: 2, hp: 2 }, text: '강화: 왕이 아닌 아군 기물 하나 공격력 +2, 최대 체력 +2' },
-    scope:    { name: '조준 강화!', type: 'spell', cost: 1, target: 'ownNonKing', up: { rng: 1, hp: 1 }, text: '강화: 왕이 아닌 아군 기물 하나 사거리 +1(모든 방향), 최대 체력 +1' },
-    double:   { name: '연속 강화!', type: 'spell', cost: 1, target: 'ownNonKing', up: { atk: 1, hp: 1 }, upTimes: 2, text: '강화를 두 번: 왕이 아닌 아군 기물 하나 공격력 +1, 최대 체력 +1을 두 번 받는다' },
-    mass:     { name: '일제 강화!', type: 'spell', cost: 2, target: 'none', up: { atk: 1, hp: 1 }, upCount: 3, text: '강화: 왕이 아닌 아군 기물 무작위 셋(겹치지 않게) 공격력 +1, 최대 체력 +1' },
-    overload: { name: '과부하 강화!', type: 'spell', cost: 2, target: 'ownNonKing', up: { atk: 3, hp: 3 }, draw: 1, text: '강화: 왕이 아닌 아군 기물 하나 공격력 +3, 최대 체력 +3. 카드 1장을 뽑는다' },
+    emergency: { name: '긴급 개조!', type: 'spell', cost: 0, target: 'ownNonKing', up: { atk: 1, hp: 1 }, exhaust: true, text: '왕이 아닌 아군 기물 하나를 1회 강화(공격력 +1, 최대 체력 +1)한다. 사용 후 소멸' },
+    boost:    { name: '강화!', type: 'spell', cost: 1, target: 'ownNonKing', up: { atk: 1, hp: 1 }, upTimes: 2, text: '왕이 아닌 아군 기물 하나를 2회 강화(회당 공격력 +1, 최대 체력 +1)한다' },
+    mass:     { name: '일제 강화!', type: 'spell', cost: 2, target: 'none', up: { atk: 1, hp: 1 }, upCount: 3, text: '왕이 아닌 아군 기물 무작위 셋(겹치지 않게)을 1회씩 강화(공격력 +1, 최대 체력 +1)한다' },
+    // 중립 추가분(신규)
+    cart:     { name: '보급 수레', short: '수', race: 'neutral', type: 'unit', cost: 1, atk: 0, hp: 3, rng: 0, mv: 1, deploy: 'draw1', text: '선언: 카드 1장을 뽑는다(초기 배치로 내면 발동하지 않음)' },
+    warden:   { name: '길목 경비병', short: '길', race: 'neutral', type: 'unit', cost: 1, atk: 1, hp: 4, rng: 1, mv: 1, deploy: 'block', text: '선언: 2칸 안의 적 일반 기물 하나(가장 센 것)의 다음 자동 이동을 막는다. 공격은 한다' },
+    tower:    { name: '망루 궁수', short: '망', race: 'neutral', type: 'unit', cost: 2, atk: 2, hp: 3, rng: 2, mv: 0, text: '이동하지 않는다. 사거리 2' },
+    merc:     { name: '돌격 용병', short: '돌', race: 'neutral', type: 'unit', cost: 2, atk: 3, hp: 3, rng: 1, mv: 2, text: '능력 없음. 빠르게 전선에 닿지만 오래 버티기 어렵다' },
+    converter: { name: '동력 변환기', short: '변', race: 'neutral', type: 'unit', cost: 3, atk: 2, hp: 5, rng: 1, mv: 0, abil: ['upAp'], text: '이동하지 않는다. 강화를 받을 때마다 행동권 +1(내 턴에 최대 2번)' },
+    supply:   { name: '보급 요청!', type: 'spell', cost: 0, target: 'none', text: '카드 1장을 뽑는다' },
+    halt:     { name: '잠깐 멈춰!', type: 'spell', cost: 0, target: 'enemyNonKing', text: '왕이 아닌 적 기물 하나의 다음 자동 이동을 막는다(공격은 한다)' },
+    again:    { name: '다시 한 번!', type: 'spell', cost: 1, target: 'none', text: '버린 덱에서 가장 최근에 쓴 카드(이 카드 제외) 1장을 손으로 가져온다' },
+    recover:  { name: '마력 회수!', type: 'spell', cost: 0, target: 'none', text: '이번 턴에 내 주문으로 적에게 피해를 줬다면 행동권 +1. 조건을 못 채워도 쓸 수 있다' },
+    save:     { name: '아껴 두기!', type: 'spell', cost: 0, target: 'none', text: '남은 행동권을 모두 넘긴다. 다음 턴 넘긴 만큼 +1 더 받는다(보유 상한 5)' },
     mercshield: { name: '떠돌이 방패병', short: '패', race: 'neutral', type: 'unit', cost: 1, atk: 1, hp: 5, rng: 1, mv: 1, abil: ['guard'], text: '왕과 인접해 있으면 왕을 노린 공격을 대신 받는다' },
     scout:    { name: '날쌘 척후병', short: '척', race: 'neutral', type: 'unit', cost: 1, atk: 2, hp: 3, rng: 1, mv: 2, abil: ['charge'], text: '돌격: 이번 턴에 이동한 칸 수만큼 공격력 +1' },
     medic:    { name: '돌팔이 의사', short: '의', race: 'neutral', type: 'unit', cost: 1, atk: 1, hp: 3, rng: 1, mv: 1, deploy: 'heal2', text: '선언: 인접한 아군 모두 체력 2 회복' },
@@ -160,22 +172,22 @@
       name: '체스 킹', race: 'chess', color: '#3b6fd8',
       kingLink: { atk: 1, hp: 1 },
       desc: '싼 체스 기물을 이어 붙여 빠르게 전개하고, 퀸으로 마무리한다. 이어진 체스 기물 하나당 왕이 공격력 +1, 체력 +1.',
-      deck: ['queen', 'pawn', 'pawn', 'knight', 'knight', 'trumpeter', 'trumpeter', 'banner', 'herald', 'bishop', 'castling', 'rally', 'tune', 'bone'],
+      deck: ['queen', 'pawn', 'pawn', 'knight', 'knight', 'trumpeter', 'trumpeter', 'banner', 'herald', 'bishop', 'castling', 'rally', 'gust', 'save'],
     },
     engineer: {
-      name: '기술자', race: 'robot', kingRace: null, color: '#d8902b',
+      name: '기술자', race: 'robot', kingRace: null, power: 'chain', color: '#d8902b',
       desc: '주문과 강화로 초반을 버티며 덱을 돌린다. 링크봇을 강화하면 모든 로봇(나중 로봇 포함)이 함께 강해지고, 숙련된 강화!가 쌓일수록 강화 한 번의 값이 커진다.',
-      deck: ['linkbot', 'masterup', 'battery', 'battery', 'spanner', 'spanner', 'smashbot', 'vroombot', 'laserbot', 'shieldbot', 'scrapbot', 'spinbot', 'tune', 'fireball'],
+      deck: ['linkbot', 'masterup', 'battery', 'battery', 'spanner', 'spanner', 'smashbot', 'converter', 'laserbot', 'shieldbot', 'fireball', 'recover', 'cannon', 'scrapbot'],
     },
     acrobat: {
       name: '해골 곡예사', race: 'undead', color: '#8a52c9',
       desc: '꼬마 해골로 길을 막고 피를 흘린 뒤, 죽은 아군만큼 커진 왕뼈 거인과 수레바퀴로 판을 잡는다.',
-      deck: ['skeleton', 'skeleton', 'summoner', 'summoner', 'tomb', 'rat', 'rat', 'bomb', 'giant', 'giant', 'boost', 'bonemage', 'harvest', 'wheel'],
+      deck: ['skeleton', 'skeleton', 'summoner', 'bonearcher', 'tomb', 'rat', 'rat', 'bomb', 'giant', 'giant', 'digger', 'bonemage', 'harvest', 'wheel'],
     },
     wanderer: {
       name: '떠돌이 대장', race: 'neutral', color: '#4f9a6a', anyRace: true, drawBonus: 1, king: { hp: 22 },
       desc: '종족을 가리지 않는다. 모든 종족의 일반 카드를 1장씩 섞어 쓰고(영웅 전용 제외), 매 턴 카드를 1장 더 뽑는다. 왕 체력 22.',
-      deck: ['mercshield', 'scout', 'squire', 'golem', 'smith', 'spearman', 'pawn', 'rat', 'battery', 'recruit', 'warband', 'scope', 'mass', 'bone'],
+      deck: ['mercshield', 'scout', 'squire', 'golem', 'smith', 'spearman', 'pawn', 'rat', 'battery', 'recruit', 'warband', 'emergency', 'boost', 'merc'],
     },
   };
 

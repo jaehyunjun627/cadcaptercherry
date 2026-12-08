@@ -33,7 +33,7 @@ const hpOf = (st, p) => CC.eff(st, p).hp;
     ok(cards.length === 14 && !CC.validateDeck(hero, cards), hero + ' 추천 덱은 뽑기 카드 14장');
     ok(CC.poolFor(hero).includes('spearman') && CC.poolFor(hero).includes('wallup'), hero + ' 중립 카드 사용 가능');
   }
-  ok(CC.validateDeck('chessking', replace('tune', 'bone'))?.includes('1장까지'), '같은 주문 2장은 거부');
+  ok(CC.validateDeck('chessking', replace('save', 'rally'))?.includes('1장까지'), '같은 주문 2장은 거부');
   ok(CC.validateDeck('chessking', replace('pawn', 'bishop'))?.includes('2장까지'), '같은 기물 3장은 거부');
   ok(CC.validateDeck('chessking', replace('pawn', 'queen'))?.includes('1장까지'), '같은 영웅 전용 기물 2장은 거부');
   ok(CC.validateDeck('chessking', replace('pawn', 'king'))?.includes('쓸 수 없습니다'), '왕은 고정 슬롯이며 뽑기 카드로 넣을 수 없음');
@@ -628,8 +628,8 @@ for (const linkbotFuture of [true, false]) {
   const u = give(s2, 'A', 'cannon'); s2.players.A.ap = 9; CC.apply(s2, 'A', { t: 'play', uid: u, c: 3, d: 13 });
   const later = s2.pieces.find(p => p.card === 'cannon'), ek = CC.kingOf(s2, 'A');
   const at = p => CC.eff(s2, p).atk - CC.CARDS[p.card].atk;
-  ok(at(l) === 1 && at(r1) === 1 && at(r2) === 1 && at(later) === 1 && CC.eff(s2, later).maxHp === CC.CARDS.cannon.hp + 2 && CC.eff(s2, ek).atk === 3 && CC.eff(s2, ek).maxHp === 20 &&
-    CC.eff(s2, wall).atk === 0 && CC.eff(s2, CC.kingOf(s2, 'B')).atk === 3, '링크봇 강화: 모든 로봇·나중 로봇 공 +1·체 +2 (기술자 왕·벽·상대 왕 제외)');
+  ok(at(l) === 1 && at(r1) === 1 && at(r2) === 1 && at(later) === 0 && CC.eff(s2, ek).atk === 3 && CC.eff(s2, ek).maxHp === 20 &&
+    CC.eff(s2, wall).atk === 0 && CC.eff(s2, CC.kingOf(s2, 'B')).atk === 3, '링크봇 강화: 필드의 모든 로봇만 (나중 로봇·기술자 왕·벽·상대 왕 제외)');
 }
 
 // ── 버린 덱 · 다시 섞기 ──
@@ -687,30 +687,46 @@ for (const linkbotFuture of [true, false]) {
   const st = blank('wanderer', 'engineer'); st.cfg.upgradeAction = false;
   const sc = put(st, 'A', 'scout', 2, 12), sq = put(st, 'A', 'squire', 6, 12), gl = put(st, 'A', 'golem', 4, 12);
   ok(!CC.apply(st, 'A', { t: 'upgrade', pid: sc.id }).ok && CC.upgradesLeft(st, 'A') === 0, '기본 강화 행동은 꺼져 있음');
-  const ap0 = st.players.A.ap;
-  ok(CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'tune'), pid: sc.id }).ok && sc.atk === CC.CARDS.scout.atk + 1 && st.players.A.ap === ap0, '손질!(0코): 공격력 +1');
+  const ap0 = st.players.A.ap, em = give(st, 'A', 'emergency');
+  ok(CC.apply(st, 'A', { t: 'play', uid: em, pid: sc.id }).ok && sc.atk === CC.CARDS.scout.atk + 1 && st.players.A.ap === ap0 && st.players.A.exhausted.some(c => c.uid === em), '긴급 개조!(0코): 1회 강화 후 소멸');
   CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'boost'), pid: sq.id });
-  ok(sq.atk === CC.CARDS.squire.atk + 4 && sq.hp === CC.CARDS.squire.hp + 4, '견습 기사: 강화! 를 두 번 받음(+4/+4)');
-  CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'patch'), pid: gl.id });
-  ok(gl.atk === CC.CARDS.golem.atk + 1 && gl.hp === CC.CARDS.golem.hp + 3, '강철 골렘: 덧대기!에 공 +1·체 +1 더');
-  CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'scope'), pid: sc.id });
-  ok(sc.dir.every(v => v === 1), '조준 강화!: 모든 방향 사거리 +1');
+  ok(sq.atk === CC.CARDS.squire.atk + 4 && sq.hp === CC.CARDS.squire.hp + 4, '견습 기사: 강화!(2회)를 두 번씩 받음(+4/+4)');
+  CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'emergency'), pid: gl.id });
+  ok(gl.atk === CC.CARDS.golem.atk + 2 && gl.hp === CC.CARDS.golem.hp + 2, '강철 골렘: 강화마다 공 +1·체 +1 더');
   const before = [sc, sq, gl].map(p => p.atk);
   CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'mass') });
   ok([sc, sq, gl].every((p, i) => p.atk > before[i]), '일제 강화!: 아군 셋 모두 강화');
   const sm = put(st, 'A', 'smith', 0, 14), h0 = st.players.A.hand.length;
-  CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'tune'), pid: sc.id });
-  CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'tune'), pid: sc.id });
+  CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'emergency'), pid: sc.id });
+  CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'emergency'), pid: sc.id });
   ok(st.players.A.hand.length === h0 + 1 && alive(st, sm), '떠돌이 대장장이: 강화하면 1장(턴당 1번)');
 }
+// ── 신규 중립·연쇄 개조·행동 보상·이동 후 공격 ──
 {
-  // 링크봇 + 연속 강화! + 숙련: 강화 두 번, 매번 숙련 보너스, 모든 로봇에 공유
   const st = blank('engineer', 'chessking'); st.cfg.upgradeAction = false;
-  const lb = put(st, 'A', 'linkbot', 4, 12), r = put(st, 'A', 'laserbot', 8, 12);
-  CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'masterup') });
-  CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'double'), pid: lb.id });
-  const e = CC.eff(st, r), gained = e.atk - CC.CARDS.laserbot.atk + e.maxHp - CC.CARDS.laserbot.hp + e.dir.reduce((a, b) => a + b, 0);
-  ok(st.stats.upgrades.A === 2 && gained === 6, '링크봇 연속 강화!: 강화 2번 × (공 +1·체 +1 + 숙련 1) 이 다른 로봇에 공유 (' + gained + ')');
+  const pl = st.players.A; pl.ap = 5; pl.cardsPlayed = 0; pl.freeActs = 1;
+  const cv = put(st, 'A', 'converter', 4, 12);
+  const w = put(st, 'B', 'wall', 4, 6);
+  CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'recover') });
+  ok(pl.ap === 5, '마력 회수!: 조건 없으면 행동권 그대로');
+  CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'fireball'), c: 4, d: 6 });
+  const ap1 = pl.ap;
+  CC.apply(st, 'A', { t: 'play', uid: give(st, 'A', 'recover') });
+  ok(pl.ap === ap1 + 1, '마력 회수!: 주문으로 피해를 줬으면 행동권 +1');
+  const ap2 = pl.ap;
+  ok(CC.apply(st, 'A', { t: 'power', pid: cv.id }).ok && cv.atk === CC.CARDS.converter.atk + 3 && pl.ap === ap2 - 1 + 2, '연쇄 개조: 쓴 카드 3장 → 3회 강화, 동력 변환기 행동권 +2(상한)');
+  ok(!CC.apply(st, 'A', { t: 'power', pid: cv.id }).ok, '연쇄 개조는 턴당 1번');
+  const s2 = blank('chessking', 'engineer'); const p2 = s2.players.A; p2.freeActs = 1; p2.ap = 2;
+  const kn = put(s2, 'A', 'knight', 4, 12), e = put(s2, 'B', 'wall', 4, 10);
+  CC.apply(s2, 'A', { t: 'manual', pid: kn.id, tid: e.id });
+  ok(p2.ap === 2 && e.dmg === CC.eff(s2, kn).atk + 1, '첫 행동은 무료, 행동 공격은 공격력 +1');
+  const s3 = blank('acrobat', 'engineer'); const r = put(s3, 'B', 'laserbot', 4, 8);
+  CC.apply(s3, 'A', { t: 'play', uid: give(s3, 'A', 'halt'), pid: r.id });
+  const pos = r.d; s3.active = 'B'; s3.turnSide = 'B'; CC.apply(s3, 'B', { t: 'end' });
+  ok(r.d === pos && !r.blocked, '잠깐 멈춰!: 다음 자동 이동 1번 막음');
+  const s4 = blank('wanderer', 'engineer'); const h4 = s4.players.A.hand.length;
+  CC.apply(s4, 'A', { t: 'play', uid: give(s4, 'A', 'save') });
+  ok(s4.players.A.ap === 0 && s4.players.A.apBonus === 10, '아껴 두기!: 남은 행동권 9 → 다음 턴 +10(상한 적용 전)');
 }
 console.log(`\n${pass} 통과 · ${fail} 실패`);
 process.exit(fail ? 1 : 0);

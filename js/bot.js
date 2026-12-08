@@ -93,6 +93,12 @@
       const pick = upCards.filter(h => h.id !== 'mass' || upPool.length >= 3).sort((a, b) => b.cost - a.cost)[0];
       if (big && pick) return pick.id === 'mass' ? { t: 'play', uid: pick.uid } : { t: 'play', uid: pick.uid, pid: upTarget.id };
     }
+    // 4.6) 중립 보조 주문·영웅 능력
+    const supply = has('supply'); if (supply && hand.length < cfg.handMax) return { t: 'play', uid: supply.uid };
+    const recover = has('recover'); if (recover && pl.spellHit) return { t: 'play', uid: recover.uid };
+    const halt = has('halt');
+    if (halt && myKing) { const th = foes.filter(p => !p.king && !p.blocked && CC.hexDist(p, myKing) <= 4).sort((a, b) => CC.eff(st, b).atk - CC.eff(st, a).atk)[0]; if (th) return { t: 'play', uid: halt.uid, pid: th.id }; }
+    if (CC.HEROES[pl.hero].power === 'chain' && !pl.powerUsed && ap >= 1 && (pl.cardsPlayed || 0) >= Math.min(3, 2) && upTarget) return { t: 'power', pid: upTarget.id };
     // 5) 주문
     const quake = has('quake');
     if (quake) {
@@ -202,9 +208,13 @@
     // 7) 남은 행동권: 비싼 카드가 손에 있으면 투자, 아니면 강화
     if (ap > 0) {
       const expensive = hand.some(h => h.cost > ap && h.cost <= cfg.apCap);
-      if (expensive && pl.invested === 0) return { t: 'invest', n: ap };
+      const save = has('save');
+      if (expensive && save && pl.invested === 0) return { t: 'play', uid: save.uid };
     }
     if (canUpgrade && target) return { t: 'upgrade', pid: target.id };
+    const again = has('again');
+    if (again && (pl.discard || []).some(c => c.id !== 'again')) return { t: 'play', uid: again.uid };
+    if (recover && ap === 0) return { t: 'play', uid: recover.uid };
     return { t: 'end' };
   }
 
