@@ -256,3 +256,87 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 @keyframes doomFlash{0%,100%{stroke:#ff6a2a;stroke-opacity:.35;fill-opacity:.05}50%{stroke:#ffe14a;stroke-opacity:1;fill-opacity:.28}}
 @keyframes doomPulse{from{box-shadow:0 0 0 0 #ff8a3d00}to{box-shadow:0 0 12px 2px #ff8a3daa}}
 @media(prefers-reduced-motion:reduce){.bd .doom{animation:none;stroke:#ff8a3d;stroke-opacity:.9}.roundbar .rb.hot{animation:none}}
+/* ── 게임 화면: 보드가 화면 전체, 나머지는 보드 위에 겹친다 ── */
+.stage{position:relative;height:100vh;height:100dvh;min-height:520px;overflow:hidden;--top:92px;--bot:112px}
+.stage .boardwrap{position:absolute;left:0;right:0;top:var(--top);bottom:var(--bot);background:none;border:0;border-radius:0;padding:0;box-shadow:none}
+.stage .bd{width:100%;height:100%;max-height:none;min-height:0}
+.hud{position:absolute;z-index:10}
+.htop{left:0;right:0;top:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) minmax(0,1fr);gap:10px;align-items:start;padding:8px 12px;pointer-events:none}
+.htop>*{pointer-events:auto}
+.hudl{justify-self:start}
+.hudc{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;max-width:min(660px,62vw)}
+.hudc .roundbar{padding:0;font-size:13px}
+.hudc .status{flex-wrap:nowrap;min-height:0;padding:6px 12px;background:#30233ae8;border-radius:12px;justify-content:center;max-width:100%}
+.hudc .status .msg{flex:1 1 auto;font-size:14.5px;text-align:center}
+.hudc .timer{flex:0 0 110px}
+.hudr{justify-self:end;display:flex;gap:6px;position:relative}
+.hme{left:12px;bottom:calc(var(--bot) - 4px)}
+.hchip{background:#30233ae8;border:1px solid var(--line);border-radius:12px;padding:7px 12px;display:grid;gap:3px;max-width:290px}
+.hchip.act{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
+.hname{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.hname b{font:19px/1.1 "Do Hyeon",sans-serif;font-weight:400}
+.hchip .kv{font-size:12.5px;gap:2px 10px}
+.hmenu{position:absolute;top:calc(100% + 6px);right:0;width:300px;background:var(--table2);border:1px solid var(--line);border-radius:14px;padding:12px;display:grid;gap:6px;z-index:30;box-shadow:0 14px 30px #0009}
+.hmenu label{display:flex;gap:8px;align-items:center;min-height:32px;font-size:14px;color:var(--ink)}
+.hmenu input[type=checkbox]{min-height:0;width:18px;height:18px;margin:0;padding:0}
+.hmenu .legend{flex-direction:column;gap:4px;padding:6px 0;font-size:12.5px}
+.hmenu .row{display:flex;gap:6px;flex-wrap:wrap}
+.logdrawer{position:absolute;z-index:25;top:56px;right:10px;bottom:calc(var(--bot) + 10px);width:min(360px,92vw);background:#30233af2;border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;box-shadow:0 14px 30px #0009}
+.logdrawer .who{display:flex;justify-content:space-between;align-items:center}
+.logdrawer .who b{font:20px "Do Hyeon",sans-serif;font-weight:400}
+.logdrawer .loglist{max-height:none;flex:1}
+/* 고른 기물 정보 창 */
+.ppop{position:absolute;z-index:15;visibility:hidden;width:270px;background:#30233af2;border:1px solid var(--gold);border-radius:14px;padding:12px 14px;box-shadow:0 14px 30px #000a}
+.ppop h3{font-size:20px;padding-right:22px}
+.ppop .kv{margin-top:6px;font-size:13px}
+.ppop p{margin:6px 0 0;font-size:13px;color:var(--mute);line-height:1.4}
+.ppop .btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.pclose{position:absolute;top:4px;right:6px;width:32px;height:32px;background:none;border:0;color:var(--mute);font-size:22px;line-height:1;border-radius:8px}
+.pclose:hover{color:var(--ink);background:#ffffff14}
+/* 오른쪽: 턴 종료 */
+.sidebox{position:absolute;z-index:11;right:14px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;max-width:150px}
+.endbtn{width:96px;height:96px;border-radius:50%;border:3px solid #120c16;background:radial-gradient(circle at 40% 30%,#fff1b8,#f2c14e 50%,#b9821b);color:#2a1a08;font:22px/1.05 "Do Hyeon",sans-serif;box-shadow:0 6px 16px #0009,inset 0 -4px 0 #0003}
+.endbtn:disabled{background:radial-gradient(circle at 40% 30%,#8d8396,#5c5266 60%,#3c3346);color:#e4dceb;cursor:default}
+.endbtn.ready{animation:endGlow 1.4s ease-in-out infinite alternate}
+@keyframes endGlow{from{box-shadow:0 6px 16px #0009,0 0 0 0 #f2c14e00}to{box-shadow:0 6px 16px #0009,0 0 18px 4px #f2c14eaa}}
+.sidebox .ap{margin:0}
+.apnote{font-size:13px;color:var(--mute);text-align:center}.apnote b{color:var(--gold)}
+.inv{display:flex;flex-direction:column;gap:4px}
+.inv .btn{min-height:30px;font-size:12px;padding:4px 10px}
+/* 아래: 뽑을 덱·버린 덱 */
+.pilebox .pile{position:absolute;z-index:11;bottom:8px;padding:0}
+.pilebox .p-deck{left:14px}.pilebox .p-discard{right:14px}
+/* 손패: 평소엔 반쯤 내려가 있고, 올리면 다 보인다 */
+.stage .hand{position:absolute;z-index:12;left:96px;right:96px;bottom:0;display:flex;justify-content:center;align-items:flex-end;overflow:visible;padding:0 12px;pointer-events:none}
+.stage .hand>*{pointer-events:auto;scroll-snap-align:none}
+.stage .hand>*+*{margin-left:var(--ov,-8px)}
+.stage .hand .card,.stage .hand .pick .card{--sink:52%;transform:rotate(var(--r,0deg)) translateY(calc(var(--sink) + var(--y,0px)))}
+.stage .hand .pick .card{--sink:30%}
+.stage .hand .card:hover,.stage .hand .card:focus-visible,.stage .hand .pick:hover .card,.stage .hand .pick:focus-visible .card{transform:translateY(-10px) scale(1.06);z-index:20}
+.stage .hand .card.on,.stage .hand .pick .card.on{--sink:34%;z-index:19}
+.stage .hand.aiming .card:not(.on),.stage .hand.aiming .pick .card:not(.on){--sink:72%}
+.stage .hand.mullup{bottom:18px}
+.stage .hand.mullup .card{--sink:0%}
+.stage .hand .pick{position:relative}
+.stage .hand .card.ptip{display:none}
+.stage .hand .pick:hover .card.ptip{display:flex;transform:none;--sink:0%}
+@media(max-width:760px){
+  .stage{--top:178px;--bot:184px}
+  .hudc .roundbar{font-size:11.5px;gap:4px}.hudc .roundbar .rb{padding:2px 8px}.roundbar .rnum{font-size:17px}.roundbar .rnum b{font-size:20px}
+  .hudc .status .msg{font-size:13px}.hudc .timer{flex-basis:70px}
+  .sidebox .apnote{display:none}
+  .htop{grid-template-columns:1fr auto;padding:6px 8px;gap:6px}
+  .hudc{grid-column:1/-1;grid-row:2;max-width:100%;justify-self:center}
+  .hudr{grid-column:2;grid-row:1}
+  .hchip{padding:5px 9px;max-width:240px}.hname b{font-size:16px}.hchip .kv{font-size:11.5px}
+  .hudc .status{flex-wrap:wrap}
+  .hme{bottom:auto;top:calc(100% - var(--bot) + 4px);left:8px}
+  .hme .hchip{max-width:200px}.hme .hchip .kv span:nth-child(n+2){display:none}
+  .sidebox{z-index:13;top:calc(100% - var(--bot) - 2px);bottom:auto;transform:none;right:8px;flex-direction:row-reverse;align-items:center;gap:6px;max-width:220px}
+  .sidebox .ap{display:none}
+  .endbtn{width:62px;height:62px;font-size:15px}
+  .sidebox .inv{display:none}
+  .stage .hand{left:52px;right:52px}
+  .pilebox .p-deck{left:4px}.pilebox .p-discard{right:4px}
+  .ppop{width:min(260px,80vw)}
+}

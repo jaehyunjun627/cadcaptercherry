@@ -696,23 +696,9 @@
     </div>`;
   }
 
-  function barHtml(side) {
-    const st = S.st, pl = st.players[side], k = CC.kingOf(st, side);
-    const ke = k ? CC.eff(st, k) : { hp: 0, maxHp: 1 };
-    const active = st.active === side && st.phase !== 'over';
-    const extra = [];
-    if (pl.hero === 'acrobat') extra.push(`죽은 언데드 <b>${pl.undeadDeaths}</b>`);
-    if (pl.masterN > 0) extra.push(`숙련 강화 <b>무작위 +1 × ${pl.masterN}</b>`);
-    if (pl.nextUpgradeOne) extra.push('다음 강화 비용 <b>1</b>');
-    const rb = pl.rb; if (rb.atk || rb.hp || rb.dir.some(x => x)) extra.push(`로봇 공유 <b>공+${rb.atk} 체+${rb.hp}${rb.dir.some(x => x) ? ' 사거리↑' : ''}</b>`);
-    return `<div class="bar"><div class="who"><span style="display:flex;align-items:center;gap:8px"><span class="dot ${side}"></span><b>${esc(HEROES[pl.hero].name)}</b><span class="sub">${whoTag(side)} · ${side === 'A' ? '아래' : '위'}${st.first === side ? ' · 선공' : ''}</span></span>${active ? '<span class="turnbadge">차례</span>' : ''}</div>
-      <div class="kv"><span>왕 체력 <b>${Math.max(0, ke.hp)}/${ke.maxHp}</b></span><span>공 <b>${k ? CC.eff(st, k).atk : 0}</b></span></div>
-      <div class="kv"><span>행동권 <b>${pl.ap}</b>${pl.apBonus ? ` (다음 +${pl.apBonus})` : ''}</span><span>손패 <b>${pl.hand.length}</b></span><span>덱 <b>${pl.deck.length}</b></span><span>버림 <b>${(pl.discard || []).length}</b></span>${pl.exhausted.length ? `<span>소멸 <b>${pl.exhausted.length}</b></span>` : ''}${extra.map(x => `<span>${x}</span>`).join('')}</div></div>`;
-  }
-
   function infoHtml() {
     const st = S.st, p = S.sel != null ? CC.pieceById(st, S.sel) : null;
-    if (!p) return `<div class="bar info empty"><h3>기물 정보</h3><p>보드의 기물을 누르면 스탯과 사거리가 보입니다. 내 기물이면 여기서 행동·강화를 고릅니다.</p></div>`;
+    if (!p) return '';
     const e = CC.eff(st, p), cd = CARDS[p.card], mine = p.side === actingSide();
     const dirs = e.dir.map((v, i) => v ? `${CC.DIR_NAMES[i]}+${v}` : '').filter(Boolean).join(', ');
     let txt = p.king ? `${HEROES[st.players[p.side].hero].name}의 왕. 체력이 0이 되면 패배합니다. 턴 종료에 사거리 안의 적을 자동 공격하며, 이동은 '행동'으로 1칸 합니다.` + (HEROES[st.players[p.side].hero].kingLink ? ' 이어진 체스 기물 하나당 공격력 +2, 체력 +1.' : '') + (p.race === 'robot' ? ' 로봇 종족이라 링크봇의 공유 강화를 받습니다.' : '') : cd.text;
@@ -731,7 +717,7 @@
         btns = `<div class="btns"><button class="btn sm" data-act="manual" ${canManual ? '' : 'disabled'}>행동 (${ac})</button><button class="btn sm" data-act="upgrade" ${ap >= uc && left > 0 ? '' : 'disabled'}>강화 (${uc} · ${left}회 남음)</button></div>`;
       }
     }
-    return `<div class="bar info"><h3><span class="dot ${p.side}"></span> ${esc(CC.nameOf(st, p))}</h3>
+    return `<div class="ppop" id="ppop" role="dialog" aria-label="기물 정보"><button class="pclose" data-act="desel" aria-label="닫기">×</button><h3><span class="dot ${p.side}"></span> ${esc(CC.nameOf(st, p))}</h3>
       <div class="kv"><span>공 <b>${e.atk}</b></span><span>체 <b>${e.hp}/${e.maxHp}</b></span><span>사거리 <b>${e.rng}</b>${dirs ? ` (${dirs})` : ''}</span><span>이동 <b>${e.mv}</b></span>${e.link ? `<span>연결 <b>${e.link}</b></span>` : ''}${p.moved ? `<span>이번 턴 이동 <b>${p.moved}</b></span>` : ''}</div>
       <p>${esc(txt)}${p.manual ? ' · 이번 턴에 행동함' : ''}</p>${btns}</div>`;
   }
@@ -824,80 +810,109 @@
     if (S.showPreview && st.phase === 'play') preview = CC.preview(st, st.active, trapViewer() || undefined);
     const pl = st.players[me];
     const msg = S.msg || hintText();
-    let controls = '';
     const pd = S.pending;
-    if (st.phase === 'place' && canAct()) {
+    const can = canAct(), play = st.phase === 'play';
+    // 아래쪽: 손패 또는 초기 배치 카드(평소엔 반쯤 내려가 있고, 올리면 다 보인다)
+    let zone = '', zoneCls = '';
+    if (st.phase === 'place' && can) {
       const left = st.cfg.placeBudget - pl.placeSpent;
       const cnt = {}, units = [];
       for (const x of pl.deck) if (CARDS[x.id].type === 'unit') { if (!cnt[x.id]) units.push(x); cnt[x.id] = (cnt[x.id] || 0) + 1; }
       units.sort((a, b) => CARDS[a.id].cost - CARDS[b.id].cost || CARDS[a.id].name.localeCompare(CARDS[b.id].name, 'ko'));
-      const pick = x => {
+      zone = units.length ? units.map(x => {
         const ok = CARDS[x.id].cost <= left, on = pd && pd.uid === x.uid;
         return `<button class="pick ptipwrap" data-act="placepick" data-uid="${esc(x.uid)}" aria-describedby="ptip-${esc(x.uid)}" aria-label="${esc(CARDS[x.id].name)} 비용 ${CARDS[x.id].cost}" ${ok ? '' : 'disabled'}>${cardFace(x, me, { tag: 'span', cls: 'mini', on, no: !ok, can: ok && !on, count: cnt[x.id] > 1 ? cnt[x.id] : 0 })}${cardTipHtml(x, me, 'ptip-' + x.uid)}</button>`;
-      };
-      controls = `<div class="bar placebar"><div class="who"><b>초기 배치</b><span class="sub">카드를 고른 뒤 보드의 빛나는 칸을 누르세요 · 남은 비용 <b>${left}</b></span></div><div class="picklist">` +
-        (units.length ? units.map(pick).join('') : '<span class="sub">덱에 기물이 없습니다.</span>') +
-        `</div><div class="actions"><button class="btn pri" data-act="placedone">배치 완료</button></div></div>`;
-    } else if (st.phase === 'mulligan' && canAct()) {
-      controls = `<div class="actions"><button class="btn pri" data-act="mulligan">${S.mull.size ? S.mull.size + '장 바꾸고 확정' : '그대로 확정'}</button></div>`;
+      }).join('') : '<span class="sub">덱에 기물이 없습니다.</span>';
+      zoneCls = 'placing' + (pd ? ' aiming' : '');
+    } else if (st.phase !== 'place' && !(S.mode === 'hot' && S.curtainFor)) {
+      const n = pl.hand.length;
+      zone = n ? pl.hand.map((c, i) => {
+        const cd = CARDS[c.id], on = pd && pd.k === 'play' && pd.uid === c.uid, afford = CC.cardCost(st, cd) <= pl.ap;
+        const off = i - (n - 1) / 2, rot = n > 1 ? off * Math.min(3, 14 / n) : 0;
+        return cardHtml(c, me, { on, dim: play && !afford, can: play && can && afford && !on, mull: st.phase === 'mulligan' && S.mull.has(i), style: `--r:${rot.toFixed(1)}deg;--y:${(Math.abs(off) * Math.abs(off) * 1.6).toFixed(1)}px` });
+      }).join('') : '';
+      zoneCls = st.phase === 'mulligan' ? 'mullup' : pd ? 'aiming' : '';
     }
-    const showHand = st.phase !== 'place' && !(S.mode === 'hot' && S.curtainFor);
-    const n = pl.hand.length, canNow = st.phase === 'play' && canAct();
-    const cards = n ? pl.hand.map((c, i) => {
-      const cd = CARDS[c.id];
-      const on = pd && pd.k === 'play' && pd.uid === c.uid;
-      const afford = CC.cardCost(st, cd) <= pl.ap;
-      const off = i - (n - 1) / 2, rot = n > 1 ? off * Math.min(3, 14 / n) : 0;
-      return cardHtml(c, me, { on, dim: st.phase === 'play' && !afford, can: canNow && afford && !on, mull: st.phase === 'mulligan' && S.mull.has(i), style: `--r:${rot.toFixed(1)}deg;--y:${(Math.abs(off) * Math.abs(off) * 1.6).toFixed(1)}px` });
-    }).join('') : '<span class="sub" style="padding:8px;align-self:center">손패가 없습니다.</span>';
     const pile = (k, label, cnt, extra) => `<button class="pile p-${k}" data-act="pile" data-k="${k}" aria-label="${label} ${cnt}장 보기"><span class="pstack"><b>${cnt}</b></span><span class="plab">${label}</span>${extra || ''}</button>`;
-    const handHtml = showHand ? `<div class="handrow">${pile('deck', '뽑을 덱', pl.deck.length)}<div class="hand" aria-label="내 손패">${cards}</div>${pile('discard', '버린 덱', (pl.discard || []).length, pl.exhausted.length ? `<span class="pex">소멸 ${pl.exhausted.length}</span>` : '')}</div>` : '';
-    let actions = '';
-    if (st.phase === 'play') {
-      const pips = Array.from({ length: Math.max(pl.ap, st.cfg.apCap) }, (_, i) => `<i class="${i < pl.ap ? 'f' : ''}"></i>`).slice(0, Math.max(pl.ap, 3)).join('');
-      const can = canAct();
-      const inv = can && pl.ap > 0 ? Array.from({ length: pl.ap }, (_, i) => `<button class="btn sm" data-act="invest" data-n="${i + 1}">투자 ${i + 1} → 다음 턴 +${pl.invested + i + 2}</button>`).join('') : '';
-      let useBtn = '';
-      if (pd && pd.k === 'play') {
-        if (pd.info.kind === 'none') useBtn = `<button class="btn pri" data-act="usecard">사용하기</button>`;
-        else if (pd.info.kind === 'anyCell' && pd.at) useBtn = `<button class="btn pri" data-act="usecell">여기에 사용</button>`;
-        else if (pd.info.ally && pd.at) useBtn = `<button class="btn pri" data-act="heraldskip">건너뛰기</button>`;
-      }
-      const cancel = pd ? `<button class="btn sm" data-act="cancel">취소</button>` : '';
-      actions = `<div class="actions"><span class="ap" aria-label="행동권 ${pl.ap}">${pips}</span><b style="margin-right:8px">행동권 ${pl.ap}</b>${useBtn}${cancel}${inv}
-        <span style="flex:1"></span><button class="btn warn sm" data-act="concede" ${st.phase === 'over' ? 'disabled' : ''}>항복</button>
-        <button class="btn pri" data-act="end" ${can ? '' : 'disabled'}>턴 종료</button></div>`;
+    const piles = st.phase === 'place' ? '' : pile('deck', '뽑을 덱', pl.deck.length) + pile('discard', '버린 덱', (pl.discard || []).length, pl.exhausted.length ? `<span class="pex">소멸 ${pl.exhausted.length}</span>` : '');
+    // 오른쪽: 턴 종료·행동권·투자 (배치·멀리건 단계에서는 확정 버튼)
+    let side = '';
+    if (st.phase === 'place' && can) side = `<div class="apnote">남은 비용 <b>${st.cfg.placeBudget - pl.placeSpent}</b></div><button class="endbtn" data-act="placedone">배치<br>완료</button>`;
+    else if (st.phase === 'mulligan' && can) side = `<button class="endbtn" data-act="mulligan">${S.mull.size ? S.mull.size + '장<br>바꾸기' : '그대로<br>확정'}</button>`;
+    else if (play || st.phase === 'over') {
+      const pips = Array.from({ length: Math.max(pl.ap, 3) }, (_, i) => `<i class="${i < pl.ap ? 'f' : ''}"></i>`).join('');
+      const inv = can && pl.ap > 0 ? `<div class="inv">${Array.from({ length: pl.ap }, (_, i) => `<button class="btn sm" data-act="invest" data-n="${i + 1}">투자 ${i + 1} → 다음 턴 +${pl.invested + i + 2}</button>`).join('')}</div>` : '';
+      side = `<button class="endbtn${can ? ' ready' : ''}" data-act="end" ${can ? '' : 'disabled'}>${can ? '턴<br>종료' : '상대<br>차례'}</button>
+        <div class="ap" aria-label="행동권 ${pl.ap}">${pips}</div><div class="apnote">행동권 <b>${pl.ap}</b>${pl.apBonus ? ` · 다음 +${pl.apBonus}` : ''}</div>${inv}`;
     }
-    const logItems = st.log.slice(-80).reverse().map(l => `<li><b>R${l.r}</b>${esc(l.t)}</li>`).join('');
+    // 위쪽 가운데: 안내 + 지금 고른 카드의 사용·취소
+    let ctx = '';
+    if (pd && pd.k === 'play') {
+      if (pd.info.kind === 'none') ctx += `<button class="btn sm pri" data-act="usecard">사용하기</button>`;
+      else if (pd.info.kind === 'anyCell' && pd.at) ctx += `<button class="btn sm pri" data-act="usecell">여기에 사용</button>`;
+      else if (pd.info.ally && pd.at) ctx += `<button class="btn sm pri" data-act="heraldskip">건너뛰기</button>`;
+    }
+    if (pd && (pd.k === 'play' || pd.k === 'place')) ctx += `<button class="btn sm" data-act="cancel">취소</button>`;
     const netWarn = (S.mode === 'guest' || S.mode === 'host') && !NET.isOpen() ? `<button class="btn sm warn" data-act="${S.mode === 'guest' ? 'reconnect' : 'noop'}">${S.mode === 'guest' ? '연결 끊김 — 다시 연결' : '상대 연결 끊김 — 기다리는 중'}</button>` : '';
-    app.innerHTML = `<div class="game">
-      <div class="col left">${barHtml(foe)}${barHtml(me)}${infoHtml()}</div>
-      <div class="center">
-        <div class="status"><span class="msg${S.msgErr ? ' err' : ''}">${esc(msg)}</span>${netWarn}<div class="timer hide" id="timer"><span>-</span><div class="t"><i></i></div></div></div>
-        <div class="boardwrap" id="bwrap">${roundBarHtml(st)}${boardSvg(st, view, { hl, compass, preview, showLast: S.showLast })}</div>
-        <div class="toggles">
-          <label><input type="checkbox" data-tg="showPreview" ${S.showPreview ? 'checked' : ''}> 턴 종료 미리보기</label>
-          <label><input type="checkbox" data-tg="showLast" ${S.showLast ? 'checked' : ''}> 직전 결과</label>
-          <label><input type="checkbox" data-tg="showRange" ${S.showRange ? 'checked' : ''}> 선택 기물 사거리</label>
-          <span class="legend"><span><i style="background:#14315f"></i>이번 턴 끝 예상</span><span><i style="background:#ff8a3d"></i>직전 결과</span><span><i style="background:#ffb03a"></i>깜빡이는 칸: 다음 축소·부서질 나무</span><span><b style="color:#f6b83c">◆</b>공격 <b style="color:#e0384f">♥</b>체력 · 초록=강화, 노랑=다침</span></span>
-        </div>
-        ${controls}${handHtml}${actions}
+    const menu = S.menu ? `<div class="hmenu">
+        <label><input type="checkbox" data-tg="showPreview" ${S.showPreview ? 'checked' : ''}> 턴 종료 미리보기</label>
+        <label><input type="checkbox" data-tg="showLast" ${S.showLast ? 'checked' : ''}> 직전 결과</label>
+        <label><input type="checkbox" data-tg="showRange" ${S.showRange ? 'checked' : ''}> 선택 기물 사거리</label>
+        <div class="legend"><span><i style="background:#14315f"></i>이번 턴 끝 예상</span><span><i style="background:#ff8a3d"></i>직전 결과</span><span><i style="background:#ffb03a"></i>깜빡이는 칸: 다음 축소·부서질 나무</span><span><b style="color:#f6b83c">◆</b>공격 <b style="color:#e0384f">♥</b>체력 · 초록=강화, 노랑=다침</span></div>
+        <div class="row"><button class="btn sm" data-act="rules">규칙</button><button class="btn sm warn" data-act="concede" ${play ? '' : 'disabled'}>항복</button><button class="btn sm" data-act="tolobby">나가기</button></div></div>` : '';
+    const logBox = S.showLog ? `<div class="logdrawer"><div class="who"><b>기록</b><button class="btn sm" data-act="log">닫기</button></div><ul class="loglist">${st.log.slice(-80).reverse().map(l => `<li><b>R${l.r}</b>${esc(l.t)}</li>`).join('')}</ul></div>` : '';
+    app.innerHTML = `<div class="stage${zoneCls ? ' z-' + zoneCls.split(' ')[0] : ''}" id="stage">
+      <div class="boardwrap" id="bwrap">${boardSvg(st, view, { hl, compass, preview, showLast: S.showLast })}</div>
+      <div class="hud htop">
+        <div class="hudl">${hudHtml(foe, false)}</div>
+        <div class="hudc">${roundBarHtml(st)}<div class="status"><span class="msg${S.msgErr ? ' err' : ''}">${esc(msg)}</span>${ctx}${netWarn}<div class="timer hide" id="timer"><span>-</span><div class="t"><i></i></div></div></div></div>
+        <div class="hudr"><button class="btn sm${S.showLog ? ' pri' : ''}" data-act="log">기록</button><button class="btn sm${S.menu ? ' pri' : ''}" data-act="menu" aria-expanded="${S.menu ? 'true' : 'false'}">메뉴</button>${menu}</div>
       </div>
-      <div class="col right"><div class="bar"><div class="who"><b>기록</b><span><button class="btn sm" data-act="rules">규칙</button> <button class="btn sm" data-act="tolobby">나가기</button></span></div><ul class="loglist">${logItems}</ul></div></div>
+      <div class="hud hme">${hudHtml(me, true)}</div>
+      ${infoHtml()}
+      <div class="sidebox">${side}</div>
+      <div class="pilebox">${piles}</div>
+      <div class="hand ${zoneCls}" aria-label="${st.phase === 'place' ? '초기 배치할 기물' : '내 손패'}">${zone}</div>
+      ${logBox}
     </div>`;
-    fitHand();
+    fitHand(); placePop();
   }
 
-  // 손패가 줄 폭에 들어오도록 카드끼리 겹치는 정도를 맞춘다(너무 겹치면 가로 스크롤)
+  // 위·아래 구석의 작은 영웅 정보
+  function hudHtml(side, mine) {
+    const st = S.st, pl = st.players[side], k = CC.kingOf(st, side), ke = k ? CC.eff(st, k) : { hp: 0, maxHp: 1, atk: 0 };
+    const active = st.active === side && st.phase !== 'over';
+    const extra = [];
+    if (pl.hero === 'acrobat') extra.push(`죽은 언데드 <b>${pl.undeadDeaths}</b>`);
+    if (pl.masterN > 0) extra.push(`숙련 강화 <b>+1 × ${pl.masterN}</b>`);
+    if (pl.nextUpgradeOne) extra.push('다음 강화 비용 <b>1</b>');
+    const rb = pl.rb; if (rb.atk || rb.hp || rb.dir.some(x => x)) extra.push(`로봇 공유 <b>공+${rb.atk} 체+${rb.hp}${rb.dir.some(x => x) ? ' 사거리↑' : ''}</b>`);
+    const counts = mine ? '' : `<span>손패 <b>${pl.hand.length}</b></span><span>덱 <b>${pl.deck.length}</b></span><span>버림 <b>${(pl.discard || []).length}</b></span><span>행동권 <b>${pl.ap}</b></span>`;
+    return `<div class="hchip${active ? ' act' : ''}"><div class="hname"><span class="dot ${side}"></span><b>${esc(HEROES[pl.hero].name)}</b><span class="sub">${whoTag(side)}${st.first === side ? ' · 선공' : ''}</span>${active ? '<span class="turnbadge">차례</span>' : ''}</div>
+      <div class="kv"><span>왕 <b>${Math.max(0, ke.hp)}/${ke.maxHp}</b> · 공 <b>${ke.atk}</b></span>${counts}${extra.map(x => `<span>${x}</span>`).join('')}</div></div>`;
+  }
+
+  // 손패가 줄 폭에 들어오도록 카드끼리 겹치는 정도를 맞춘다
   function fitHand() {
     const h = document.querySelector('.hand'); if (!h) return;
-    const cs = h.querySelectorAll('.card'); if (cs.length < 2) return;
-    const w = cs[0].offsetWidth, cst = getComputedStyle(h);
-    const room = h.clientWidth - parseFloat(cst.paddingLeft) - parseFloat(cst.paddingRight);
-    const ov = Math.max(-w * 0.58, Math.min(-8, (room - w * cs.length) / (cs.length - 1)));
+    const cs = h.querySelectorAll(':scope > .card, :scope > .pick'); if (cs.length < 2) { h.style.removeProperty('--ov'); return; }
+    const w = cs[0].offsetWidth, room = h.clientWidth - 24;
+    const ov = Math.max(-w * 0.72, Math.min(h.classList.contains('placing') ? 10 : -8, (room - w * cs.length) / (cs.length - 1)));
     h.style.setProperty('--ov', ov.toFixed(1) + 'px');
   }
-  addEventListener('resize', () => fitHand());
+  // 고른 기물 옆에 정보 창을 띄운다
+  function placePop() {
+    const pop = document.getElementById('ppop'), stg = document.getElementById('stage'), bd = document.getElementById('board');
+    if (!pop || !stg || !bd || S.sel == null) return;
+    const p = CC.pieceById(S.st, S.sel); if (!p) return;
+    const [x, y] = projector(viewSide())(p.c, p.d), m = bd.getScreenCTM(); if (!m) return;
+    const pt = new DOMPoint(x, y).matrixTransform(m), sr = stg.getBoundingClientRect(), cell = 0.9 * m.a;
+    const px = pt.x - sr.left, py = pt.y - sr.top, pw = pop.offsetWidth, ph = pop.offsetHeight;
+    let lx = px + cell + 8; if (lx + pw > sr.width - 8) lx = px - cell - 8 - pw; if (lx < 8) lx = Math.max(8, Math.min(sr.width - pw - 8, px - pw / 2));
+    const ty = Math.max(70, Math.min(sr.height - ph - 130, py - ph / 2));
+    pop.style.left = lx + 'px'; pop.style.top = ty + 'px'; pop.style.visibility = 'visible';
+  }
+  addEventListener('resize', () => { fitHand(); placePop(); });
 
   // ── 오버레이 ──
   function renderOverlay() {
@@ -1228,6 +1243,9 @@
       case 'usecard': if (S.pending) dispatch({ t: 'play', uid: S.pending.uid }); break;
       case 'usecell': case 'heraldskip': if (S.pending && S.pending.at) dispatch({ t: 'play', uid: S.pending.uid, c: S.pending.at.c, d: S.pending.at.d }); break;
       case 'cancel': clearPending(); S.msg = ''; S.msgErr = false; render(); break;
+      case 'desel': S.sel = null; if (S.pending && (S.pending.k === 'manual' || S.pending.k === 'upgrade')) clearPending(); render(); break;
+      case 'menu': S.menu = !S.menu; render(); break;
+      case 'log': S.showLog = !S.showLog; render(); break;
       case 'manual': if (S.sel != null) { S.pending = { k: 'manual', pid: S.sel, to: null }; S.msg = ''; render(); } break;
       case 'manualgo': if (S.pending && S.pending.to) dispatch({ t: 'manual', pid: S.pending.pid, to: { c: S.pending.to.c, d: S.pending.to.d } }); break;
       case 'upgrade':
@@ -1271,7 +1289,7 @@
   });
   document.addEventListener('input', ev => { const t = ev.target; if (t.dataset.svs === 'note' && S.survey) S.survey.note = t.value.slice(0, 500); if (t.id === 'joincode') S.joinCode = t.value.toUpperCase(); });
   document.addEventListener('keydown', ev => {
-    if (ev.key === 'Escape') { if (S.pending) { clearPending(); S.msg = ''; render(); } else if (S.modal === 'rules') { S.modal = S.st && S.st.phase === 'over' ? 'over' : null; renderOverlay(); } else if (S.modal === 'deck') { S.modal = null; render(); } else if (S.modal === 'pile') { S.modal = null; renderOverlay(); } }
+    if (ev.key === 'Escape') { if (S.pending) { clearPending(); S.msg = ''; render(); } else if (S.modal === 'rules') { S.modal = S.st && S.st.phase === 'over' ? 'over' : null; renderOverlay(); } else if (S.modal === 'deck') { S.modal = null; render(); } else if (S.modal === 'pile') { S.modal = null; renderOverlay(); } else if (S.menu || S.showLog) { S.menu = false; S.showLog = false; render(); } else if (S.screen === 'game' && S.sel != null) { S.sel = null; render(); } }
   });
   function saveCfg() {
     const diff = {}; for (const k of Object.keys(S.cfg)) if (JSON.stringify(S.cfg[k]) !== JSON.stringify(CC.DEFAULT_CFG[k])) diff[k] = S.cfg[k];
